@@ -1,4 +1,4 @@
-// ESLint 9 flat config (official eslint-plugin-jsx-a11y; eslint-plugin-astro 1.x is the last line supporting ESLint 9). Ported 1:1 from the legacy .eslintrc.json + .eslintignore.
+// ESLint 10 flat config (eslint-plugin-jsx-a11y-x + eslint-plugin-astro 3.x). Ported 1:1 from the legacy .eslintrc.json + .eslintignore.
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import astro from 'eslint-plugin-astro';

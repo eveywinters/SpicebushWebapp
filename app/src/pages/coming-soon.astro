@@ -3,9 +3,14 @@ export const prerender = false;
 
 import { getCollection, getEntries, getAllSettings, type ContentEntry } from '@lib/content-db';
 import { getTestimonialsForPlacement, type ManagedTestimonial } from '@lib/testimonials-content';
+import AdminPreviewBar from '@components/AdminPreviewBar.astro';
 import ExternalLinkTargetBehavior from '@components/ExternalLinkTargetBehavior.astro';
 import FaviconLinks from '@components/FaviconLinks.astro';
 import OptimizedImage from '@components/OptimizedImage.astro';
+import {
+  ADMISSIONS_STATEMENT,
+  NON_DISCRIMINATION_STATEMENT
+} from '@lib/non-discrimination-policy';
 import { resolveSeoMetadata } from '@lib/seo-config';
 import { getTurnstileSiteKey } from '@lib/turnstile-config';
 
@@ -566,8 +571,7 @@ const formatMonthlyTuition = (range: { min: number; max: number }): string | nul
 
 // Constants
 const applicationLink = '/admissions';
-const adminPreviewPath = '/api/admin/preview-mode?mode=site&redirect=/';
-const adminSignInPath = `/auth/sign-in?next=${encodeURIComponent(adminPreviewPath)}`;
+const adminSignInPath = '/auth/sign-in?next=%2Fadmin';
 const comingSoonDescription = `Spicebush Montessori School in Glen Mills, PA has enrollment open for the ${applicationSchoolYear}. Inclusive Montessori education for ${agesServed.toLowerCase()} with income-based tuition.`;
 const seoMetadata = await resolveSeoMetadata({
   pathname: Astro.url.pathname,
@@ -2159,6 +2163,7 @@ const seoMetadata = await resolveSeoMetadata({
   <footer class="footer">
     <p>&copy; {copyrightYear} Spicebush Montessori School</p>
     <div class="footer-links">
+      <a href="/policies">Policies</a>
       <a href="/non-discrimination-policy">Non-Discrimination Policy</a>
       <a href="/privacy-policy">Privacy Policy</a>
       <a href="/accessibility">Accessibility</a>
@@ -2167,9 +2172,9 @@ const seoMetadata = await resolveSeoMetadata({
       <p>School team members can sign in to access the full site preview.</p>
       <a href={adminSignInPath} class="footer-admin-access-link">Admin Sign In</a>
     </div>
-    <p style="margin-top: 1rem; font-size: 0.9rem; opacity: 0.9; max-width: 800px; margin-left: auto; margin-right: auto;">
-      Spicebush Montessori School admits students of any race, color, national and ethnic origin to all the rights, 
-      privileges, programs, and activities generally accorded or made available to students at the school.
+    <p style="margin-top: 1.25rem; font-size: 0.95rem; line-height: 1.6; max-width: 820px; margin-left: auto; margin-right: auto;">
+      {ADMISSIONS_STATEMENT}
+      {NON_DISCRIMINATION_STATEMENT}
     </p>
   </footer>
 
@@ -2193,6 +2198,7 @@ const seoMetadata = await resolveSeoMetadata({
       void initComingSoonClient();
     });
   </script>
+  <AdminPreviewBar />
   <ExternalLinkTargetBehavior />
   </body>
 </html>
