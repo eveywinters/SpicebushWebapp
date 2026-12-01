@@ -7,16 +7,13 @@ export interface Props {
 const { error, fieldId } = Astro.props;
 ---
 
-{
-  error && (
-    <span
-      id={`${fieldId}-error`}
-      role="alert"
-      aria-live="assertive"
-      aria-atomic="true"
-      class="error-message text-sm text-red-600 mt-1 block"
-    >
-      {error}
-    </span>
-  )
-}
+<span
+  id={`${fieldId}-error`}
+  role={error ? 'alert' : undefined}
+  aria-live="assertive"
+  aria-atomic="true"
+  style={error ? undefined : 'display: none;'}
+  class="error-message text-sm text-red-600 mt-1 block"
+>
+  {error || ''}
+</span>

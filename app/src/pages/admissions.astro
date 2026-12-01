@@ -4,9 +4,38 @@ import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import OptimizedImage from '../components/OptimizedImage.astro';
 import { FileText, ExternalLink, Phone, Mail, CheckCircle, ArrowRight } from 'lucide-astro';
+import { db } from '@lib/db';
 import { getTourLink } from '@lib/tour-settings';
 
-const tourLink = await getTourLink();
+const DEFAULT_APPLICATION_LINK =
+  'https://www.transparentclassroom.com/s/4693/online_applications/new';
+
+const normalizeExternalOrPath = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  return null;
+};
+
+const rawTourLink = await getTourLink();
+const tourLink = rawTourLink === '/admissions' ? '/contact?subject=tour' : rawTourLink;
+const isExternalTourLink = tourLink.startsWith('http://') || tourLink.startsWith('https://');
+
+let applicationLink = DEFAULT_APPLICATION_LINK;
+try {
+  const configured = normalizeExternalOrPath(
+    await db.content.getSetting('enrollment_external_link')
+  );
+  if (configured && configured !== '/admissions' && configured !== '/enrollment') {
+    applicationLink = configured;
+  }
+} catch {
+  // Keep default Transparent Classroom link.
+}
+const isExternalApplicationLink =
+  applicationLink.startsWith('http://') || applicationLink.startsWith('https://');
 ---
 
 <Layout
@@ -71,9 +100,9 @@ const tourLink = await getTourLink();
                 </p>
                 <div class="text-center">
                   <a
-                    href="https://www.transparentclassroom.com/s/4693/online_applications/new"
-                    target="_blank"
-                    rel="noopener noreferrer"
+                    href={applicationLink}
+                    target={isExternalApplicationLink ? '_blank' : undefined}
+                    rel={isExternalApplicationLink ? 'noopener noreferrer' : undefined}
                     class="inline-flex items-center text-forest-canopy hover:text-moss-green font-semibold"
                     data-analytics-event="application_click"
                     data-analytics-label="admissions-step-apply"
@@ -108,6 +137,8 @@ const tourLink = await getTourLink();
                 <div class="text-center">
                   <a
                     href={tourLink}
+                    target={isExternalTourLink ? '_blank' : undefined}
+                    rel={isExternalTourLink ? 'noopener noreferrer' : undefined}
                     class="inline-flex items-center text-moss-green hover:text-forest-canopy font-semibold"
                     data-analytics-event="tour_click"
                     data-analytics-label="admissions-step-tour"
@@ -165,7 +196,7 @@ const tourLink = await getTourLink();
               </p>
               <div class="flex flex-col sm:flex-row gap-4 justify-center">
                 <a
-                  href="tel:(484) 202-0712"
+                  href="tel:4842020712"
                   class="inline-flex items-center bg-forest-canopy hover:bg-moss-green text-white px-6 py-3 rounded-lg font-semibold transition-colors"
                 >
                   <Phone className="w-5 h-5 mr-2" />
@@ -206,11 +237,10 @@ const tourLink = await getTourLink();
               child's Montessori journey today.
             </p>
             <a
-              href="https://www.transparentclassroom.com/s/4693/online_applications/new"
-              target="_blank"
-              rel="noopener noreferrer"
+              href={applicationLink}
+              target={isExternalApplicationLink ? '_blank' : undefined}
+              rel={isExternalApplicationLink ? 'noopener noreferrer' : undefined}
               class="inline-flex items-center bg-sunlight-gold hover:bg-orange-600 text-white px-8 py-4 rounded-xl font-bold text-lg transition-all duration-300 transform hover:scale-105 shadow-lg"
-              onclick="return openApplicationInNewTab(this)"
               data-analytics-event="application_click"
               data-analytics-label="admissions-hero-apply"
               data-analytics-location="admissions-cta"
@@ -384,6 +414,8 @@ const tourLink = await getTourLink();
                 Want to visit us first?
                 <a
                   href={tourLink}
+                  target={isExternalTourLink ? '_blank' : undefined}
+                  rel={isExternalTourLink ? 'noopener noreferrer' : undefined}
                   class="text-white hover:text-sunlight-gold font-medium underline"
                   data-analytics-event="tour_click"
                   data-analytics-label="admissions-footer-tour"

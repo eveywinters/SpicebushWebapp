@@ -502,6 +502,15 @@ const loadTemplateMap = async (): Promise<Record<DonationTemplateKey, TemplateRe
   return templates;
 };
 
+const formatDonationDate = (isoTimestamp: string, options: Intl.DateTimeFormatOptions): string => {
+  const parsed = new Date(isoTimestamp);
+  const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
+  return new Intl.DateTimeFormat('en-US', {
+    ...options,
+    timeZone: SCHOOL_TIME_ZONE
+  }).format(safeDate);
+};
+
 const buildDonationEmail = (input: {
   event: DonationEventSummary;
   template: TemplateRecord;
@@ -510,10 +519,9 @@ const buildDonationEmail = (input: {
   const donorName = input.event.donorName || '';
   const firstName = firstNameFrom(donorName);
   const amount = formatCurrency(input.event.amountCents, input.event.currency);
-  const donationDate = new Intl.DateTimeFormat('en-US', {
-    dateStyle: 'long',
-    timeZone: SCHOOL_TIME_ZONE
-  }).format(new Date(input.event.eventCreatedAt));
+  const donationDate = formatDonationDate(input.event.eventCreatedAt, {
+    dateStyle: 'long'
+  });
   const frequencyLabel =
     input.event.donationKind === 'one-time'
       ? 'one-time'
@@ -578,11 +586,10 @@ const buildDonationNotificationEmail = (input: {
   const donorName = asString(input.event.donorName) || 'Unknown donor';
   const donorEmail = asString(input.event.donorEmail) || 'No donor email provided';
   const amount = formatCurrency(input.event.amountCents, input.event.currency);
-  const donationDate = new Intl.DateTimeFormat('en-US', {
+  const donationDate = formatDonationDate(input.event.eventCreatedAt, {
     dateStyle: 'long',
-    timeStyle: 'short',
-    timeZone: SCHOOL_TIME_ZONE
-  }).format(new Date(input.event.eventCreatedAt));
+    timeStyle: 'short'
+  });
   const donationType =
     input.event.donationKind === 'one-time'
       ? 'One-time'
@@ -1011,9 +1018,12 @@ const parseStripeDonationEvent = (
 
   const eventCreatedAt = toIsoTimestamp(event.created);
 
-  if (eventType === 'checkout.session.completed') {
+  if (
+    eventType === 'checkout.session.completed' ||
+    eventType === 'checkout.session.async_payment_succeeded'
+  ) {
     const paymentStatus = asString(object.payment_status).toLowerCase();
-    if (paymentStatus && paymentStatus !== 'paid') {
+    if (eventType === 'checkout.session.completed' && paymentStatus && paymentStatus !== 'paid') {
       return { ignore: 'checkout_not_paid' };
     }
 
@@ -1035,12 +1045,17 @@ const parseStripeDonationEvent = (
         ? (object.metadata as Record<string, unknown>)
         : {};
 
+    const parentSubscriptionDetails = (object.parent as Record<string, unknown> | undefined)
+      ?.subscription_details as Record<string, unknown> | undefined;
+    const stripeSubscriptionId =
+      asString(object.subscription) || asString(parentSubscriptionDetails?.subscription) || null;
+
     return {
       stripeEventId: eventId,
       stripeEventType: eventType,
       stripeObjectId: asString(object.id) || null,
       stripeCustomerId: asString(object.customer) || null,
-      stripeSubscriptionId: asString(object.subscription) || null,
+      stripeSubscriptionId,
       donorName,
       donorEmail,
       amountCents,
@@ -1066,12 +1081,17 @@ const parseStripeDonationEvent = (
     const amountRaw = asNumber(object.amount_paid) ?? asNumber(object.total);
     const amountCents = amountRaw === null ? null : Math.round(amountRaw);
 
+    const parentSubscriptionDetails = (object.parent as Record<string, unknown> | undefined)
+      ?.subscription_details as Record<string, unknown> | undefined;
+    const stripeSubscriptionId =
+      asString(object.subscription) || asString(parentSubscriptionDetails?.subscription) || null;
+
     return {
       stripeEventId: eventId,
       stripeEventType: eventType,
       stripeObjectId: asString(object.id) || null,
       stripeCustomerId: asString(object.customer) || null,
-      stripeSubscriptionId: asString(object.subscription) || null,
+      stripeSubscriptionId,
       donorName,
       donorEmail,
       amountCents,
@@ -1382,7 +1402,10 @@ export const sendDonationThankYouNow = async (input: {
   eventId: string;
   templateSelection?: unknown;
   createdBy?: string | null;
+  source?: 'manual_send' | 'scheduled_job';
 }): Promise<SendDonationThankYouResult> => {
+  const sendSource = input.source ?? 'manual_send';
+  const sendLabel = sendSource === 'scheduled_job' ? 'Scheduled' : 'Manual';
   const event = await fetchDonationEvent(input.eventId);
   if (!event) {
     return {
@@ -1413,13 +1436,13 @@ export const sendDonationThankYouNow = async (input: {
     });
     await logDonationMessage({
       subject: sendResult.subject,
-      body: `Manual donor thank-you send (${sendResult.templateKey})`,
+      body: `${sendLabel} donor thank-you send (${sendResult.templateKey})`,
       recipient: sendResult.donorEmail,
       sentAt,
       status: 'sent',
       createdBy: input.createdBy ?? null,
       metadata: {
-        source: 'manual_send',
+        source: sendSource,
         eventId: event.id,
         templateKey: sendResult.templateKey,
         provider: sendResult.provider,
@@ -1437,13 +1460,13 @@ export const sendDonationThankYouNow = async (input: {
   });
   await logDonationMessage({
     subject: sendResult.subject || `Donation thank-you (${event.id})`,
-    body: `Manual donor thank-you failed: ${sendResult.error || 'Unknown error'}`,
+    body: `${sendLabel} donor thank-you failed: ${sendResult.error || 'Unknown error'}`,
     recipient: sendResult.donorEmail,
     sentAt: null,
     status: 'failed',
     createdBy: input.createdBy ?? null,
     metadata: {
-      source: 'manual_send',
+      source: sendSource,
       eventId: event.id,
       templateKey: sendResult.templateKey,
       provider: sendResult.provider,
@@ -1547,7 +1570,8 @@ export const processDueDonationEmailJobs = async (
       const sendResult = await sendDonationThankYouNow({
         eventId: job.donationEventId,
         templateSelection: job.templateKey,
-        createdBy: job.createdBy
+        createdBy: job.createdBy,
+        source: 'scheduled_job'
       });
 
       if (sendResult.success) {
@@ -1610,13 +1634,30 @@ export const handleStripeDonationWebhook = async (
   }
 
   if (insertion.existingId) {
-    return {
-      handled: true,
-      reason: 'duplicate_event_ignored',
-      eventId,
-      stripeEventId: parsed.stripeEventId,
-      donationKind: parsed.donationKind
-    };
+    // If a prior webhook invocation crashed or timed out after inserting the event
+    // row (leaving thank_you_email_status = 'pending'), allow a Stripe retry after
+    // 30 seconds to atomically reclaim and complete delivery rather than stranding it.
+    const reclaimResult = await query<{ id: string }>(
+      `
+        UPDATE donation_events
+        SET updated_at = NOW()
+        WHERE id = $1::uuid
+          AND thank_you_email_status = 'pending'
+          AND updated_at < NOW() - INTERVAL '30 seconds'
+        RETURNING id
+      `,
+      [eventId]
+    );
+
+    if (!reclaimResult.rows[0]?.id) {
+      return {
+        handled: true,
+        reason: 'duplicate_event_ignored',
+        eventId,
+        stripeEventId: parsed.stripeEventId,
+        donationKind: parsed.donationKind
+      };
+    }
   }
 
   const settings = await getDonationThankYouSettings();

@@ -129,7 +129,21 @@ const tagline = `Nurturing Young Minds in ${addressCity}, ${addressState}`;
 const agesServed = getSettingString('school_ages_served', '3-6 years old');
 const agesServedShort = agesServed.replace(/\byears old\b/i, 'years');
 const applicationSchoolYear = getSettingString('application_school_year', DEFAULT_APPLICATION_SCHOOL_YEAR);
-const tourExternalLink = '/admissions';
+const normalizeExternalUrl = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return trimmed;
+  }
+  return null;
+};
+
+const configuredTourExternalLink = normalizeExternalUrl(settingsRecord.tour_external_link);
+// While Coming Soon mode is active, internal routes like /admissions redirect back to /coming-soon.
+// Use an external scheduling URL when configured, or fall back to the on-page #contact section.
+const tourExternalLink = configuredTourExternalLink ?? '#contact';
+const tourLinkIsExternal = configuredTourExternalLink !== null;
 
 const tourSchedulingEnabled = getSettingBoolean('tour_scheduling_enabled', true);
 
@@ -570,7 +584,10 @@ const formatMonthlyTuition = (range: { min: number; max: number }): string | nul
 };
 
 // Constants
-const applicationLink = '/admissions';
+const DEFAULT_APPLICATION_URL =
+  'https://www.transparentclassroom.com/s/4693/online_applications/new';
+const applicationLink =
+  normalizeExternalUrl(settingsRecord.enrollment_external_link) ?? DEFAULT_APPLICATION_URL;
 const adminSignInPath = '/auth/sign-in?next=%2Fadmin';
 const comingSoonDescription = `Spicebush Montessori School in Glen Mills, PA has enrollment open for the ${applicationSchoolYear}. Inclusive Montessori education for ${agesServed.toLowerCase()} with income-based tuition.`;
 const seoMetadata = await resolveSeoMetadata({
@@ -1695,7 +1712,12 @@ const seoMetadata = await resolveSeoMetadata({
         <h3>Schedule a Tour</h3>
         <p>See our beautiful campus</p>
         {tourSchedulingEnabled && (
-          <a href={tourExternalLink} class="primary-button">Schedule Tour</a>
+          <a
+            href={tourExternalLink}
+            target={tourLinkIsExternal ? '_blank' : undefined}
+            rel={tourLinkIsExternal ? 'noopener noreferrer' : undefined}
+            class="primary-button"
+          >Schedule Tour</a>
         )}
       </div>
     </section>
@@ -1932,6 +1954,8 @@ const seoMetadata = await resolveSeoMetadata({
             </p>
             <a
               href={applicationLink}
+              target="_blank"
+              rel="noopener noreferrer"
               class="secondary-button"
               style="margin-right: 1rem;"
               data-analytics-event="application_click"
@@ -1943,6 +1967,8 @@ const seoMetadata = await resolveSeoMetadata({
             {tourSchedulingEnabled && (
               <a
                 href={tourExternalLink}
+                target={tourLinkIsExternal ? '_blank' : undefined}
+                rel={tourLinkIsExternal ? 'noopener noreferrer' : undefined}
                 class="primary-button"
                 data-analytics-event="tour_click"
                 data-analytics-label="coming-soon-tour"

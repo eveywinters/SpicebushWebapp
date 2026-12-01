@@ -7,12 +7,20 @@ let sharedPool: Pool | null = null;
 const createPool = (): Pool => {
   const connectionString = getNetlifyDatabaseUrl();
 
-  return new Pool({
+  const pool = new Pool({
     connectionString,
-    max: 20,
-    idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000
+    max: 5,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+    allowExitOnIdle: true
   });
+
+  // Prevent unhandled EventEmitter 'error' crashes when Neon terminates an idle connection.
+  pool.on('error', error => {
+    logError('db.client', error, { action: 'pool-idle-error' });
+  });
+
+  return pool;
 };
 
 export function getPool(): Pool {
