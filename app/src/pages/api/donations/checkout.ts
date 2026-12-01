@@ -84,7 +84,10 @@ const buildStripeCheckoutBody = (params: {
   const requestBody = new URLSearchParams();
 
   requestBody.set('mode', frequency === 'monthly' ? 'subscription' : 'payment');
-  requestBody.set('submit_type', 'donate');
+  if (frequency === 'one-time') {
+    // Stripe only permits submit_type=donate on mode=payment; mode=subscription rejects it.
+    requestBody.set('submit_type', 'donate');
+  }
   requestBody.set('success_url', successUrl);
   requestBody.set('cancel_url', cancelUrl);
   requestBody.set('billing_address_collection', 'auto');
@@ -178,19 +181,39 @@ export const POST: APIRoute = async ({ request }) => {
   });
 
   try {
-    const stripeResponse = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${stripeApiKey}`,
-        'Content-Type': 'application/x-www-form-urlencoded'
-      },
-      body: stripeRequestBody.toString()
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 10_000);
+    let stripeResponse: Response;
+    try {
+      stripeResponse = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${stripeApiKey}`,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: stripeRequestBody.toString(),
+        signal: controller.signal
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const responsePayload = (await stripeResponse.json().catch(() => ({}))) as
       StripeCheckoutSessionPayload | StripeErrorPayload;
 
     if (!stripeResponse.ok) {
+      logServerError(
+        'Stripe checkout session API returned an error response',
+        new Error(
+          (responsePayload as StripeErrorPayload).error?.message || `HTTP ${stripeResponse.status}`
+        ),
+        {
+          route: '/api/donations/checkout',
+          status: stripeResponse.status,
+          frequency
+        }
+      );
+
       const fallbackUrl = await getFallbackDonationUrl();
       if (fallbackUrl) {
         return jsonResponse({ url: fallbackUrl, provider: 'fallback' });
@@ -198,9 +221,7 @@ export const POST: APIRoute = async ({ request }) => {
 
       return jsonResponse(
         {
-          error:
-            (responsePayload as StripeErrorPayload).error?.message ||
-            'Unable to start secure checkout. Please try again.'
+          error: 'Unable to start secure checkout. Please try again.'
         },
         502
       );

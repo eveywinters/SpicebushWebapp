@@ -568,25 +568,20 @@ const errorMessage = errorParam
       submissionStartedAt.value = Date.now().toString();
     }
 
-    // Simple form enhancement for loading state
-    if (
-      form instanceof HTMLFormElement &&
-      submitBtn instanceof HTMLButtonElement &&
-      submitText instanceof HTMLElement &&
-      submitLoading instanceof HTMLElement
-    ) {
-      form.addEventListener('submit', () => {
-        // Show loading state
-        submitBtn.disabled = true;
-        submitText.classList.add('hidden');
-        submitLoading.classList.remove('hidden');
-
-        // API route handles persistence and redirects to the success page.
-        // The loading state will persist until page redirect.
-      });
+    // Pre-select subject from query string (e.g. /contact?subject=tour)
+    const subjectField = document.getElementById('subject');
+    if (subjectField instanceof HTMLSelectElement) {
+      const subjectParam = new URLSearchParams(window.location.search).get('subject');
+      if (
+        subjectParam &&
+        Array.from(subjectField.options).some(opt => opt.value === subjectParam)
+      ) {
+        subjectField.value = subjectParam;
+      }
     }
 
-    // Enhanced form validation
+    // Enhanced form validation must run before the loading-state submit listener
+    // so invalid submissions call preventDefault() without permanently locking the button.
     if (form instanceof HTMLFormElement) {
       enhanceForm(form, {
         validationSchema: {
@@ -599,14 +594,38 @@ const errorMessage = errorParam
       });
     }
 
-    // Phone number formatting
+    // Simple form enhancement for loading state
+    if (
+      form instanceof HTMLFormElement &&
+      submitBtn instanceof HTMLButtonElement &&
+      submitText instanceof HTMLElement &&
+      submitLoading instanceof HTMLElement
+    ) {
+      form.addEventListener('submit', event => {
+        if (event.defaultPrevented) return;
+
+        // Show loading state
+        submitBtn.disabled = true;
+        submitText.classList.add('hidden');
+        submitLoading.classList.remove('hidden');
+
+        // API route handles persistence and redirects to the success page.
+        // The loading state will persist until page redirect.
+      });
+    }
+
+    // Phone number formatting (handles pasted +1 / 11-digit US numbers cleanly)
     const phoneField = document.getElementById('phone');
     if (phoneField instanceof HTMLInputElement) {
       phoneField.addEventListener('input', () => {
         let value = phoneField.value.replace(/\D/g, '');
-        if (value.length >= 6) {
-          value = value.replace(/(\d{3})(\d{3})(\d{4})/, '($1) $2-$3');
-        } else if (value.length >= 3) {
+        if (value.length === 11 && value.startsWith('1')) {
+          value = value.slice(1);
+        }
+        value = value.slice(0, 10);
+        if (value.length > 6) {
+          value = value.replace(/(\d{3})(\d{3})(\d{0,4})/, '($1) $2-$3');
+        } else if (value.length > 3) {
           value = value.replace(/(\d{3})(\d{0,3})/, '($1) $2');
         }
         phoneField.value = value;
