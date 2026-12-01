@@ -18,7 +18,8 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const OP_ACCOUNT = process.env.GOOGLE_ACCESS_OP_ACCOUNT || 'personal'; // `opdev` account
-const VAULT = process.env.GOOGLE_ACCESS_OP_VAULT || '6vysh6ne6v4psxw5hl7e27hqm4'; // Development Work
+// By name, not ID: `op` resolves plain vault names, and a name says what it is.
+const VAULT = process.env.GOOGLE_ACCESS_OP_VAULT || 'Development Work';
 const ITEM_TITLE = 'Spicebush Google API access';
 const ITEM_TAG = 'spicebush-google-api';
 // Labels are dot-free on purpose: `op` reads a dot in a label as section.field.
