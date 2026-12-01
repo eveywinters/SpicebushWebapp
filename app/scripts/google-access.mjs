@@ -194,13 +194,14 @@ function explain(status, body) {
   return message;
 }
 
-// The URL may carry the API key, so network errors are reported without it.
+// The URL may carry the API key, so the message names only the network error.
+// The original stays on `cause` for debugging; main() prints messages only.
 async function requestJson(url, init = {}) {
   let res;
   try {
     res = await fetch(url, init);
   } catch (error) {
-    throw new Error(`network error (${error.cause?.code || error.message})`);
+    throw new Error(`network error (${error.cause?.code || error.message})`, { cause: error });
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(explain(res.status, body));
