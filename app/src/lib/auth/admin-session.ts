@@ -76,19 +76,24 @@ const shouldTouchSession = (lastSeen: Date | string): boolean => {
 };
 
 const getSiteOrigin = (requestUrl?: string): string => {
+  // Prefer canonical configured origin so untrusted Host headers cannot poison magic-link URLs.
+  const runtimeEnv = typeof process !== 'undefined' ? process.env : undefined;
+  const configured = runtimeEnv?.PUBLIC_SITE_URL || runtimeEnv?.URL;
+
+  if (
+    configured &&
+    typeof configured === 'string' &&
+    (configured.startsWith('https://') || configured.startsWith('http://'))
+  ) {
+    return configured.replace(/\/$/, '');
+  }
+
   if (requestUrl) {
     try {
       return new URL(requestUrl).origin;
     } catch {
-      // Fall through to environment values.
+      // Fall through to default production origin.
     }
-  }
-
-  const runtimeEnv = typeof process !== 'undefined' ? process.env : undefined;
-  const configured = runtimeEnv?.PUBLIC_SITE_URL || runtimeEnv?.URL;
-
-  if (configured && typeof configured === 'string') {
-    return configured.replace(/\/$/, '');
   }
 
   return 'https://spicebushmontessori.org';

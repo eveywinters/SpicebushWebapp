@@ -13,18 +13,6 @@ export interface PreloadImage {
 // Critical images that should be preloaded for above-the-fold content
 export const CRITICAL_IMAGES: PreloadImage[] = [
   {
-    src: '/images/optimized/homepage/homepage-montessori-children-autumn-hero-seasonal-learning-1920x1080.webp',
-    type: 'image/webp',
-    fetchpriority: 'high',
-    media: '(min-width: 768px)'
-  },
-  {
-    src: '/images/optimized/homepage/homepage-montessori-children-autumn-hero-seasonal-learning-1280w.webp',
-    type: 'image/webp',
-    fetchpriority: 'high',
-    media: '(max-width: 767px)'
-  },
-  {
     src: '/images/optimized/homepage/homepage-spicebush-logo-brand-identity-320w.webp',
     type: 'image/webp',
     fetchpriority: 'high'

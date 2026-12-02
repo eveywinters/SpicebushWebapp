@@ -157,10 +157,10 @@ const weekdayHours = {
   <AnnouncementBar />
 
   {
-    /* News ticker strip — site-wide, stacks below the AnnouncementBar (R2-F21, independent). Inert
-      until the owner adds items + enables it. */
+    /* News ticker strip — site-wide on non-homepage routes (the homepage renders the richer
+       section variant below the header so it never double-renders). Inert until enabled. */
   }
-  <Ticker variant="strip" />
+  {Astro.url.pathname !== '/' && <Ticker variant="strip" />}
 
   {
     campPromoEnabled && showCampEntryPoints && !isCampRoute && (
@@ -254,7 +254,7 @@ const weekdayHours = {
             href={tourLink}
             target={tourLinkTarget}
             rel={tourLinkRel}
-            class="bg-sunlight-gold hover:bg-orange-600 text-white px-4 xl:px-5 py-2 xl:py-2.5 rounded-lg font-semibold text-sm xl:text-base transition-colors focus:ring-2 focus:ring-orange-300 focus:ring-offset-2 whitespace-nowrap"
+            class="bg-sunlight-gold hover:bg-amber-500 text-earth-brown px-4 xl:px-5 py-2 xl:py-2.5 rounded-lg font-semibold text-sm xl:text-base transition-colors focus:ring-2 focus:ring-earth-brown focus:ring-offset-2 whitespace-nowrap"
             aria-label="Schedule a tour"
             data-analytics-event="tour_click"
             data-analytics-label="header-schedule-tour"
@@ -267,9 +267,11 @@ const weekdayHours = {
 
       <!-- Mobile Menu Button -->
       <button
+        type="button"
         class="lg:hidden p-2 text-earth-brown hover:text-forest-canopy transition-colors focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded"
         aria-label="Open mobile menu"
         aria-expanded="false"
+        aria-controls="mobile-menu"
         id="mobile-menu-toggle"
       >
         <Menu className="w-6 h-6" />
@@ -280,31 +282,29 @@ const weekdayHours = {
     <div
       class="lg:hidden hidden mt-4 pb-4 border-t border-gray-200"
       id="mobile-menu"
-      role="menu"
       aria-labelledby="mobile-menu-toggle"
     >
       <div class="flex flex-col space-y-3 pt-6">
         <a
           href="/about"
           class="text-earth-brown hover:text-forest-canopy transition-colors font-medium focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded px-3 py-2"
-          role="menuitem">About</a
+          >About</a
         >
         <a
           href="/our-principles"
           class="text-earth-brown hover:text-forest-canopy transition-colors font-medium focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded px-3 py-2"
-          role="menuitem">Our Principles</a
+          >Our Principles</a
         >
         <a
           href="/programs"
           class="text-earth-brown hover:text-forest-canopy transition-colors font-medium focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded px-3 py-2"
-          role="menuitem">Programs</a
+          >Programs</a
         >
         {
           showCampEntryPoints && (
             <a
               href={campPromoLink}
               class="text-earth-brown hover:text-forest-canopy transition-colors font-medium focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded px-3 py-2"
-              role="menuitem"
             >
               Camp
             </a>
@@ -313,22 +313,21 @@ const weekdayHours = {
         <a
           href="/admissions"
           class="text-earth-brown hover:text-forest-canopy transition-colors font-medium focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded px-3 py-2"
-          role="menuitem">Admissions</a
+          >Admissions</a
         >
         <a
           href="/contact"
           class="text-earth-brown hover:text-forest-canopy transition-colors font-medium focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded px-3 py-2"
-          role="menuitem">Contact</a
+          >Contact</a
         >
         <a
           href="/resources/faq"
           class="text-earth-brown hover:text-forest-canopy transition-colors font-medium focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded px-3 py-2"
-          role="menuitem">FAQ</a
+          >FAQ</a
         >
         <a
           href="/donate"
           class="text-earth-brown hover:text-forest-canopy transition-colors font-medium focus:ring-2 focus:ring-forest-canopy focus:ring-offset-2 rounded px-3 py-2"
-          role="menuitem"
           data-analytics-event="donate_click"
           data-analytics-label="header-donate-mobile-link"
           data-analytics-location="header-mobile-menu"
@@ -351,7 +350,7 @@ const weekdayHours = {
             href={tourLink}
             target={tourLinkTarget}
             rel={tourLinkRel}
-            class="w-full bg-sunlight-gold hover:bg-orange-600 text-white px-6 py-3 rounded-lg font-semibold transition-colors focus:ring-2 focus:ring-orange-300 focus:ring-offset-2 text-center block text-base tracking-wide"
+            class="w-full bg-sunlight-gold hover:bg-amber-500 text-earth-brown px-6 py-3 rounded-lg font-semibold transition-colors focus:ring-2 focus:ring-earth-brown focus:ring-offset-2 text-center block text-base tracking-wide"
             data-analytics-event="tour_click"
             data-analytics-label="header-schedule-tour-mobile"
             data-analytics-location="header-mobile-cta"
@@ -416,7 +415,7 @@ const weekdayHours = {
         if (isExpanded) {
           // Small delay to ensure menu is visible before focusing
           setTimeout(() => {
-            const firstMenuItem = mobileMenu.querySelector<HTMLAnchorElement>('a[role="menuitem"]');
+            const firstMenuItem = mobileMenu.querySelector<HTMLAnchorElement>('a[href]');
             if (firstMenuItem) {
               firstMenuItem.focus();
             }

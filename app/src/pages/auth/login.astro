@@ -4,7 +4,13 @@ import {
   ADMIN_SESSION_MAX_AGE_SECONDS,
   consumeAdminMagicLink
 } from '@lib/auth/admin-session';
+import { isAuth0Provider } from '@lib/auth/provider';
+import { resolveRequestIp } from '@lib/form-security';
 import { safeRedirectPathOr } from '@lib/safe-redirect';
+
+if (isAuth0Provider()) {
+  return Astro.redirect('/auth/sign-in?error=provider-disabled');
+}
 
 const token = Astro.url.searchParams.get('token');
 const nextPathParam = Astro.url.searchParams.get('next');
@@ -13,9 +19,7 @@ if (!token) {
 }
 
 const locals = Astro.locals as unknown as Record<string, unknown>;
-const netlify = locals.netlify as { context?: { ip?: string } } | undefined;
-const forwarded = Astro.request.headers.get('x-forwarded-for');
-const requestedIp = netlify?.context?.ip ?? forwarded?.split(',')[0]?.trim() ?? null;
+const requestedIp = resolveRequestIp(Astro.request, locals);
 
 const session = await consumeAdminMagicLink({
   token,

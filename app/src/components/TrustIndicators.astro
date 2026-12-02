@@ -1,5 +1,7 @@
 ---
 import { Award, Users, Heart, Calendar } from 'lucide-astro';
+
+const yearsServing = Math.max(3, new Date().getFullYear() - 2021);
 ---
 
 <!-- Trust Indicators Banner -->
@@ -8,7 +10,7 @@ import { Award, Users, Heart, Calendar } from 'lucide-astro';
     <div class="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
       <div class="flex flex-col items-center">
         <Calendar className="w-8 h-8 mb-2 opacity-80" />
-        <div class="text-2xl font-bold">3+</div>
+        <div class="text-2xl font-bold">{yearsServing}+</div>
         <div class="text-sm opacity-90">Years Serving Families</div>
       </div>
 

@@ -313,15 +313,15 @@ p {
 
 /* Enroll Button */
 .enroll-button {
-  @apply w-full bg-sunlight-gold text-white px-6 py-3 rounded-lg font-semibold text-base text-center block transition-all duration-200 border-0 cursor-pointer;
+  @apply w-full bg-sunlight-gold text-earth-brown px-6 py-3 rounded-lg font-semibold text-base text-center block transition-all duration-200 border-0 cursor-pointer;
 }
 
 .enroll-button:hover {
-  @apply bg-orange-600;
+  @apply bg-amber-500;
 }
 
 .enroll-button:active {
-  @apply bg-orange-700;
+  @apply bg-amber-400;
 }
 
 /* Table Styling */
@@ -383,7 +383,7 @@ p {
 
 /* Button States */
 .family-size-btn.active {
-  @apply bg-sunlight-gold text-white font-semibold;
+  @apply bg-sunlight-gold text-earth-brown font-semibold;
 }
 
 /* Responsive adjustments */

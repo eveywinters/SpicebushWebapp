@@ -18,7 +18,7 @@ const getRequestUrl = (event: Parameters<Handler>[0]): string | undefined => {
   return `${proto}://${host}`;
 };
 
-export const handler: Handler = async (event) => {
+export const handler: Handler = async event => {
   if (event.httpMethod !== 'POST') {
     return {
       statusCode: 405,
@@ -50,12 +50,13 @@ export const handler: Handler = async (event) => {
 
     if (!isAllowedAdminLoginEmail(email)) {
       return {
-        statusCode: 403,
+        statusCode: 200,
         headers: {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          error: 'Email domain not authorized'
+          success: true,
+          message: 'If your email is authorized, a sign-in link has been sent.'
         })
       };
     }
@@ -63,7 +64,10 @@ export const handler: Handler = async (event) => {
     await requestAdminMagicLink({
       email,
       requestUrl: getRequestUrl(event),
-      requestedIp: event.headers['x-forwarded-for']?.split(',')[0]?.trim() || null,
+      requestedIp:
+        event.headers['x-nf-client-connection-ip']?.trim() ||
+        event.headers['x-forwarded-for']?.split(',')[0]?.trim() ||
+        null,
       userAgent: event.headers['user-agent'] || null
     });
 
