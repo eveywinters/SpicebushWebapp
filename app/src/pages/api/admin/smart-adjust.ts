@@ -1,4 +1,5 @@
 import type { APIRoute } from 'astro';
+import { getEntry as getContentEntry } from 'astro:content';
 import { checkAdminAuth } from '@lib/admin-auth-check';
 import { db } from '@lib/db';
 import { getPhotoFramingDefaults } from '@lib/photo-framing-defaults';
@@ -751,12 +752,17 @@ export const POST: APIRoute = async ({ request, locals }) => {
   }
 
   try {
-    const photoEntry = await db.content.getEntry('photos', photoSlug);
-    if (!photoEntry?.data) {
+    const dbPhotoEntry = await db.content.getEntry('photos', photoSlug);
+    const contentPhotoEntry = dbPhotoEntry?.data
+      ? null
+      : await Promise.resolve(getContentEntry('photos', photoSlug)).catch(() => null);
+    const resolvedPhotoSlug = dbPhotoEntry?.slug ?? contentPhotoEntry?.id ?? photoSlug;
+    const rawPhotoData = dbPhotoEntry?.data ?? contentPhotoEntry?.data;
+    if (!rawPhotoData) {
       return jsonResponse({ error: 'Photo not found' }, 404);
     }
 
-    const photoData = asRecord(photoEntry.data);
+    const photoData = asRecord(rawPhotoData);
     const category = asString(photoData.category, 'gallery');
     const width = Math.max(1, Math.round(toNumber(photoData.originalWidth, 1280)));
     const height = Math.max(1, Math.round(toNumber(photoData.originalHeight, 800)));
@@ -764,7 +770,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
       category,
       width,
       height,
-      slug: photoEntry.slug
+      slug: resolvedPhotoSlug
     });
 
     const slotEntry = await db.content.getEntry('media-slots', slotId);
@@ -784,7 +790,7 @@ export const POST: APIRoute = async ({ request, locals }) => {
     }
 
     const requestUrl = new URL(request.url);
-    const resolvedImageUrl = resolvePhotoImageUrl(photoData, photoEntry.slug, requestUrl);
+    const resolvedImageUrl = resolvePhotoImageUrl(photoData, resolvedPhotoSlug, requestUrl);
     const imageUrl = resolvedImageUrl ? resolvedImageUrl.toString() : null;
     const imageData = resolvedImageUrl
       ? await fetchImageBuffer(resolvedImageUrl, requestUrl.hostname)

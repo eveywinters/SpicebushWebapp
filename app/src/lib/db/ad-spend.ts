@@ -140,9 +140,11 @@ export async function insertAdSpendEntries(entries: AdSpendInput[]): Promise<num
   return insertedCount;
 }
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function deleteAdSpendEntry(id: string): Promise<boolean> {
   const trimmedId = asString(id);
-  if (!trimmedId) return false;
+  if (!trimmedId || !UUID_PATTERN.test(trimmedId)) return false;
 
   try {
     const result = await query(
@@ -275,7 +277,8 @@ export async function getCampaignValueRows(windowDays = 30): Promise<CampaignVal
       `
         WITH spend AS (
           SELECT
-            COALESCE(NULLIF(TRIM(campaign), ''), '(direct / none)') AS campaign,
+            LOWER(COALESCE(NULLIF(TRIM(campaign), ''), '(direct / none)')) AS campaign_key,
+            MIN(COALESCE(NULLIF(TRIM(campaign), ''), '(direct / none)')) AS campaign,
             COALESCE(SUM(amount), 0)::numeric AS spend
           FROM ad_spend_entries
           WHERE spend_date >= CURRENT_DATE - (($1::int - 1) * INTERVAL '1 day')
@@ -283,7 +286,8 @@ export async function getCampaignValueRows(windowDays = 30): Promise<CampaignVal
         ),
         leads AS (
           SELECT
-            COALESCE(NULLIF(TRIM(attribution ->> 'utm_campaign'), ''), '(direct / none)') AS campaign,
+            LOWER(COALESCE(NULLIF(TRIM(attribution ->> 'utm_campaign'), ''), '(direct / none)')) AS campaign_key,
+            MIN(COALESCE(NULLIF(TRIM(attribution ->> 'utm_campaign'), ''), '(direct / none)')) AS campaign,
             COUNT(*)::int AS leads
           FROM contact_form_submissions
           WHERE submitted_at >= NOW() - ($1::int * INTERVAL '1 day')
@@ -298,7 +302,7 @@ export async function getCampaignValueRows(windowDays = 30): Promise<CampaignVal
             ELSE NULL
           END AS cost_per_lead
         FROM spend
-        FULL OUTER JOIN leads ON spend.campaign = leads.campaign
+        FULL OUTER JOIN leads ON spend.campaign_key = leads.campaign_key
         ORDER BY COALESCE(spend.spend, 0) DESC, COALESCE(leads.leads, 0) DESC, campaign ASC
         LIMIT 24
       `,

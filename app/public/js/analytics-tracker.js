@@ -280,17 +280,17 @@
     document.addEventListener('click', (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const anchor = target.closest('a[data-analytics-event]');
-      if (!(anchor instanceof HTMLAnchorElement)) return;
+      const trackedEl = target.closest('[data-analytics-event]:not(form)');
+      if (!(trackedEl instanceof HTMLElement)) return;
 
-      const eventName = clampText(anchor.dataset.analyticsEvent || 'cta_click', 80);
-      const label = clampText(anchor.dataset.analyticsLabel || anchor.textContent || '', 180);
-      const href = clampText(anchor.href, 2048);
+      const eventName = clampText(trackedEl.dataset.analyticsEvent || 'cta_click', 80);
+      const label = clampText(trackedEl.dataset.analyticsLabel || trackedEl.textContent || '', 180);
+      const href = trackedEl instanceof HTMLAnchorElement ? clampText(trackedEl.href, 2048) : '';
 
       track(eventName, {
         label,
         href,
-        location: clampText(anchor.dataset.analyticsLocation || '', 120)
+        location: clampText(trackedEl.dataset.analyticsLocation || '', 120)
       }, {
         eventCategory: 'engagement'
       });

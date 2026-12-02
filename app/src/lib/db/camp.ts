@@ -523,9 +523,190 @@ export async function getCampAdminData(): Promise<CampAdminData> {
 }
 
 export async function getPublishedCampWeeks(): Promise<CampWeekView[]> {
-  const data = await getCampAdminData();
-  if (!data.available) return [];
-  return data.weeks.filter(week => week.isPublished);
+  try {
+    const weekRows = await queryRows<{
+      id: string;
+      season_id: string;
+      season_slug: string;
+      season_name: string;
+      season_year: number | string;
+      slug: string;
+      theme_title: string;
+      summary: string;
+      description: string;
+      start_date: string;
+      end_date: string;
+      age_range_label: string;
+      hours_label: string;
+      price_label: string;
+      capacity_total: number | string;
+      seats_confirmed: number | string;
+      seats_held: number | string;
+      waitlist_enabled: boolean | number | string;
+      limited_threshold: number | string;
+      enrollment_url: string;
+      waitlist_url: string | null;
+      is_published: boolean | number | string;
+      display_order: number | string;
+      hero_media_slug: string | null;
+      registration_open_at: string | Date | null;
+      registration_close_at: string | Date | null;
+      registration_open_at_effective: string | Date | null;
+      registration_close_at_effective: string | Date | null;
+      last_synced_at: string | Date | null;
+      sync_source: string | null;
+      created_at: string | Date;
+      updated_at: string | Date;
+    }>(
+      `
+        SELECT
+          cw.id,
+          cw.season_id,
+          cs.slug AS season_slug,
+          cs.name AS season_name,
+          cs.year AS season_year,
+          cw.slug,
+          cw.theme_title,
+          cw.summary,
+          cw.description,
+          cw.start_date::text AS start_date,
+          cw.end_date::text AS end_date,
+          cw.age_range_label,
+          cw.hours_label,
+          cw.price_label,
+          cw.capacity_total,
+          cw.seats_confirmed,
+          cw.seats_held,
+          cw.waitlist_enabled,
+          cw.limited_threshold,
+          cw.enrollment_url,
+          cw.waitlist_url,
+          cw.is_published,
+          cw.display_order,
+          cw.hero_media_slug,
+          cw.registration_open_at,
+          cw.registration_close_at,
+          COALESCE(cw.registration_open_at, cs.registration_open_at) AS registration_open_at_effective,
+          COALESCE(cw.registration_close_at, cs.registration_close_at) AS registration_close_at_effective,
+          cw.last_synced_at,
+          cw.sync_source,
+          cw.created_at,
+          cw.updated_at
+        FROM camp_weeks cw
+        INNER JOIN camp_seasons cs ON cs.id = cw.season_id
+        WHERE cw.is_published = true
+        ORDER BY cw.start_date ASC, cw.display_order ASC, cw.created_at ASC
+      `
+    );
+
+    const weekIds = weekRows.map(row => row.id);
+    const variantRows =
+      weekIds.length > 0
+        ? await queryRows<{
+            id: string;
+            camp_week_id: string;
+            label: string;
+            age_range_label: string | null;
+            hours_label: string | null;
+            price_label: string | null;
+            notes: string | null;
+            display_order: number | string;
+          }>(
+            `
+              SELECT
+                id,
+                camp_week_id,
+                label,
+                age_range_label,
+                hours_label,
+                price_label,
+                notes,
+                display_order
+              FROM camp_week_variants
+              WHERE camp_week_id = ANY($1::uuid[])
+              ORDER BY display_order ASC, created_at ASC
+            `,
+            [weekIds]
+          )
+        : [];
+
+    const variantsByWeekId = new Map<string, CampWeekVariantView[]>();
+    variantRows.forEach(row => {
+      const mapped: CampWeekVariantView = {
+        id: row.id,
+        weekId: row.camp_week_id,
+        label: row.label,
+        ageRangeLabel: row.age_range_label,
+        hoursLabel: row.hours_label,
+        priceLabel: row.price_label,
+        notes: row.notes,
+        displayOrder: asInteger(row.display_order)
+      };
+      const list = variantsByWeekId.get(row.camp_week_id) ?? [];
+      list.push(mapped);
+      variantsByWeekId.set(row.camp_week_id, list);
+    });
+
+    return weekRows.map(row => {
+      const capacityTotal = asInteger(row.capacity_total);
+      const seatsConfirmed = asInteger(row.seats_confirmed);
+      const seatsHeld = asInteger(row.seats_held);
+      const availableSeats = Math.max(0, capacityTotal - seatsConfirmed - seatsHeld);
+      const waitlistEnabled = asBoolean(row.waitlist_enabled, true);
+      const limitedThreshold = Math.max(0, asInteger(row.limited_threshold, 4));
+      const isPublished = asBoolean(row.is_published, false);
+      const registrationOpenAt = toIsoTimestampOrNull(row.registration_open_at_effective);
+      const registrationCloseAt = toIsoTimestampOrNull(row.registration_close_at_effective);
+
+      return {
+        id: row.id,
+        seasonId: row.season_id,
+        seasonSlug: row.season_slug,
+        seasonName: row.season_name,
+        seasonYear: asInteger(row.season_year),
+        slug: row.slug,
+        themeTitle: row.theme_title,
+        summary: row.summary,
+        description: row.description,
+        startDate: row.start_date,
+        endDate: row.end_date,
+        ageRangeLabel: row.age_range_label,
+        hoursLabel: row.hours_label,
+        priceLabel: row.price_label,
+        capacityTotal,
+        seatsConfirmed,
+        seatsHeld,
+        availableSeats,
+        waitlistEnabled,
+        limitedThreshold,
+        enrollmentUrl: row.enrollment_url,
+        waitlistUrl: row.waitlist_url,
+        isPublished,
+        displayOrder: asInteger(row.display_order),
+        heroMediaSlug: row.hero_media_slug,
+        registrationOpenAt,
+        registrationCloseAt,
+        weekRegistrationOpenAt: toIsoTimestampOrNull(row.registration_open_at),
+        weekRegistrationCloseAt: toIsoTimestampOrNull(row.registration_close_at),
+        lastSyncedAt: toIsoTimestampOrNull(row.last_synced_at),
+        syncSource: row.sync_source,
+        status: computeWeekStatus({
+          isPublished,
+          availableSeats,
+          waitlistEnabled,
+          limitedThreshold,
+          registrationOpenAt,
+          registrationCloseAt
+        }),
+        variants: variantsByWeekId.get(row.id) ?? [],
+        createdAt: toIsoTimestamp(row.created_at),
+        updatedAt: toIsoTimestamp(row.updated_at)
+      };
+    });
+  } catch (error) {
+    logError('db.camp', error, { action: 'getPublishedCampWeeks' });
+    return [];
+  }
 }
 
 export async function getCampPromotionSummary(): Promise<CampPromotionSummary> {

@@ -359,12 +359,36 @@ const buildScheduleWindowLabel = (announcement: AnnouncementRow): string => {
   return 'Effective window: Starts immediately until further notice.';
 };
 
+const resolveAbsoluteCtaUrl = (rawUrl: string | null | undefined): string => {
+  if (!rawUrl) return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('https://') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('mailto:') ||
+    trimmed.startsWith('tel:')
+  ) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    const base = (
+      process.env.PUBLIC_SITE_URL ||
+      process.env.URL ||
+      'https://spicebushmontessori.org'
+    ).replace(/\/$/, '');
+    return `${base}${trimmed}`;
+  }
+  return '';
+};
+
 const buildAnnouncementEmailContent = (
   announcement: AnnouncementRow,
   template: AnnouncementEmailTemplateRecord,
   contactInfo: SchoolEmailContactInfo
 ): { subject: string; html: string; text: string } => {
   const scheduleWindow = buildScheduleWindowLabel(announcement);
+  const absoluteCtaUrl = resolveAbsoluteCtaUrl(announcement.cta_url);
   const replacements: Record<string, string> = {
     title: announcement.title,
     message: announcement.message,
@@ -376,7 +400,7 @@ const buildAnnouncementEmailContent = (
     ends_at: formatTimestamp(announcement.ends_at),
     schedule_window: scheduleWindow,
     cta_label: announcement.cta_label || '',
-    cta_url: announcement.cta_url || '',
+    cta_url: absoluteCtaUrl,
     school_name: BRAND_NAME
   };
 
@@ -385,18 +409,18 @@ const buildAnnouncementEmailContent = (
   const contentText = interpolateTemplate(template.contentTemplate, replacements).trim();
 
   const ctaHtml =
-    announcement.cta_label && announcement.cta_url
-      ? `<p style="margin:18px 0 0;"><a href="${escapeHtml(announcement.cta_url)}" style="display:inline-block;background:#2f6a4f;color:#ffffff;padding:10px 16px;border-radius:999px;font-weight:600;text-decoration:none;">${escapeHtml(announcement.cta_label)}</a></p>`
+    announcement.cta_label && absoluteCtaUrl
+      ? `<p style="margin:18px 0 0;"><a href="${escapeHtml(absoluteCtaUrl)}" style="display:inline-block;background:#2f6a4f;color:#ffffff;padding:10px 16px;border-radius:999px;font-weight:600;text-decoration:none;">${escapeHtml(announcement.cta_label)}</a></p>`
       : '';
 
   const ctaText =
-    announcement.cta_label && announcement.cta_url
-      ? `\n\n${announcement.cta_label}: ${announcement.cta_url}`
+    announcement.cta_label && absoluteCtaUrl
+      ? `\n\n${announcement.cta_label}: ${absoluteCtaUrl}`
       : '';
 
   const severityLabel = severityLabels[announcement.severity] || announcement.severity;
   const placementLabel = placementLabels[announcement.placement] || announcement.placement;
-  const footerNote = `Announcement level: ${severityLabels[announcement.severity] || announcement.severity}.`;
+  const footerNote = `Announcement level: ${severityLabels[announcement.severity] || announcement.severity}. To opt out of non-urgent school announcements, reply or email ${contactInfo.email} with "Unsubscribe" in the subject line.`;
 
   const html = `
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f5ef;padding:24px 12px;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#2f3a34;">

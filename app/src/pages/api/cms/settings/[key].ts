@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { checkAdminAuth } from '@lib/admin-auth-check';
+import { db } from '@lib/db';
 import { queryFirst, query } from '@lib/db/client';
 
 const jsonResponse = (payload: Record<string, unknown>, status = 200) =>
@@ -80,6 +81,7 @@ export const PUT: APIRoute = async ({ params, request, locals }) => {
       [key, JSON.stringify(value), new Date().toISOString()]
     );
 
+    db.cache.invalidateSettings();
     return jsonResponse({ key, value });
   } catch {
     return jsonResponse({ error: 'Failed to update setting' }, 500);

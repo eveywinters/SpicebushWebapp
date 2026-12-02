@@ -1,7 +1,9 @@
 ---
 // Hours Widget Component
-// Styled specifically for footer integration
+// Scoped via data-* attributes so multiple instances (e.g. Contact page + Footer) work independently.
 import { db } from '@lib/db';
+import type { SchoolScheduleException } from '@lib/db/announcements';
+import { getUpcomingUsHolidays, type UsHoliday } from '@lib/us-holidays';
 
 const DAY_ORDER = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -14,6 +16,19 @@ type HoursRow = {
   aftercare_available: boolean;
   closed: boolean;
   note?: string;
+};
+
+type SerializedScheduleException = {
+  id: string;
+  title: string;
+  reason: string | null;
+  start_date: string;
+  end_date: string;
+  exception_type: 'closed' | 'modified_hours';
+  open_time_decimal: number | null;
+  close_time_decimal: number | null;
+  before_care_offset: number | null;
+  after_care_offset: number | null;
 };
 
 const SCHOOL_TIMEZONE = 'America/New_York';
@@ -170,19 +185,49 @@ const normalizeEntry = (raw: Record<string, unknown>): HoursRow | null => {
     start_time: start,
     end_time: end,
     before_care_offset: beforeOffset,
-    after_care_offset: afterOffset,
+    after_care_offset: aftercareAvailable ? afterOffset : 0,
     aftercare_available: aftercareAvailable,
     closed,
     note: typeof raw.note === 'string' ? raw.note.trim() : undefined
   };
 };
 
-// Fetch hours data from database with robust error handling
+const getIsoDateInTimeZone = (date: Date, timeZone: string): string => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone
+  }).formatToParts(date);
+  const year = parts.find(p => p.type === 'year')?.value ?? '1970';
+  const month = parts.find(p => p.type === 'month')?.value ?? '01';
+  const day = parts.find(p => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+};
+
+const addDaysToIso = (isoDate: string, days: number): string => {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  const utc = new Date(Date.UTC(year, (month || 1) - 1, (day || 1) + days));
+  return utc.toISOString().slice(0, 10);
+};
+
+// Fetch hours and published schedule exceptions from database with robust error handling
 let hoursPayload: HoursRow[] = [];
+let exceptionsPayload: SerializedScheduleException[] = [];
+let holidaysPayload: UsHoliday[] = [];
 let hasDataError = false;
 
+const nowDate = new Date();
+const windowStartIso = getIsoDateInTimeZone(nowDate, SCHOOL_TIMEZONE);
+const windowEndIso = addDaysToIso(windowStartIso, 7);
+holidaysPayload = getUpcomingUsHolidays(windowStartIso, windowEndIso);
+
 try {
-  const hoursEntries = await db.content.getCollection('hours');
+  const [hoursEntries, exceptions] = await Promise.all([
+    db.content.getCollection('hours'),
+    db.announcements.getScheduleExceptionsInRange(windowStartIso, windowEndIso, false)
+  ]);
+
   if (hoursEntries && hoursEntries.length > 0) {
     const normalized = new Map<string, HoursRow>();
     for (const entry of hoursEntries) {
@@ -201,25 +246,41 @@ try {
     hasDataError = true;
     hoursPayload = DAY_ORDER.map(day => FALLBACK_CONFIGURATION[day]);
   }
-} catch (error) {
+
+  exceptionsPayload = (exceptions as SchoolScheduleException[]).map(ex => ({
+    id: ex.id,
+    title: ex.title,
+    reason: ex.reason,
+    start_date: ex.startDate,
+    end_date: ex.endDate,
+    exception_type: ex.exceptionType,
+    open_time_decimal: ex.openTimeDecimal,
+    close_time_decimal: ex.closeTimeDecimal,
+    before_care_offset: ex.beforeCareOffset,
+    after_care_offset: ex.afterCareOffset
+  }));
+} catch {
   hasDataError = true;
   hoursPayload = DAY_ORDER.map(day => FALLBACK_CONFIGURATION[day]);
+  exceptionsPayload = [];
 }
 ---
 
 <div
-  id="sbms-hours-widget"
+  data-hours-widget
   class="bg-white rounded-lg p-4 text-earth-brown shadow-sm"
   data-hours={JSON.stringify(hoursPayload)}
+  data-exceptions={JSON.stringify(exceptionsPayload)}
+  data-holidays={JSON.stringify(holidaysPayload)}
   data-school-timezone={SCHOOL_TIMEZONE}
 >
   <h3 class="text-xl font-bold text-center text-forest-canopy mb-2">School Hours</h3>
-  <div id="current-time-container" class="text-center text-xs opacity-80 mb-3">
-    Current Time: <span id="current-time" class="font-medium text-forest-canopy"></span>
+  <div class="text-center text-xs opacity-80 mb-3">
+    School Time (ET): <span data-hours-current-time class="font-medium text-forest-canopy"></span>
   </div>
 
   <!-- Legend -->
-  <div id="sbms-legend" class="flex justify-around mb-4 text-xs">
+  <div class="flex flex-wrap justify-around gap-2 mb-4 text-xs">
     <span class="flex items-center">
       <span class="w-2.5 h-2.5 bg-moss-green rounded-sm mr-1"></span>
       Before Care
@@ -232,9 +293,9 @@ try {
       <span class="w-2.5 h-2.5 bg-sunlight-gold rounded-sm mr-1"></span>
       After Care
     </span>
-    <span class="flex items-center lg:hidden">
+    <span class="flex items-center">
       <span class="w-2.5 h-2.5 bg-orange-600 rounded-sm mr-1"></span>
-      Holiday
+      Schedule Notice
     </span>
   </div>
 
@@ -249,573 +310,448 @@ try {
   }
 
   <!-- Loading State -->
-  <div id="loading-state" class="text-center py-4 text-sm text-gray-500">Loading hours...</div>
+  <div data-hours-loading class="text-center py-4 text-sm text-gray-500">Loading hours...</div>
 
   <!-- Hours List -->
-  <ul id="hours-list" class="space-y-2 hidden"></ul>
+  <ul data-hours-list class="space-y-2 hidden"></ul>
 
-  <!-- Holiday Messages -->
-  <div id="holiday-messages" class="mt-4"></div>
-
-  <!-- Debug Info (hidden by default) -->
-  <div id="debug-info" class="hidden mt-4 p-2 bg-gray-100 rounded text-xs">
-    <div>Data Source: <span id="data-source">Loading...</span></div>
-    <div>Days Loaded: <span id="days-count">0</span></div>
-    <div>Holidays Found: <span id="holidays-count">0</span></div>
-  </div>
+  <!-- Schedule Exceptions & Holiday Messages -->
+  <div data-hours-notices class="mt-4"></div>
 </div>
 
-<script type="module" is:inline>
-  // Utility functions moved inline to avoid TypeScript import issues in production
-
-  // Format time helper with improved formatting
-  function formatTime(value) {
-    if (value === 0) return '';
-
-    const hours = Math.floor(value);
-    const minutes = Math.round((value - hours) * 60);
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    const displayHour = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
-
-    if (minutes === 0) {
-      return `${displayHour} ${ampm}`;
-    } else {
-      return `${displayHour}:${minutes.toString().padStart(2, '0')} ${ampm}`;
-    }
-  }
-
-  // Update current time display
-  function updateCurrentTime(timeElement) {
-    const now = new Date();
-    const hours = now.getHours();
-    const minutes = now.getMinutes();
-    const ampm = hours >= 12 ? 'PM' : 'AM';
-    const displayHour = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
-    timeElement.textContent = `${displayHour}:${minutes.toString().padStart(2, '0')} ${ampm}`;
-  }
-
-  // Fetch US holidays from public API
-  async function fetchUpcomingHolidays() {
-    try {
-      const currentYear = new Date().getFullYear();
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const sevenDaysFromNow = new Date();
-      sevenDaysFromNow.setDate(today.getDate() + 7);
-      sevenDaysFromNow.setHours(23, 59, 59, 999);
-
-      const response = await fetch(`https://date.nager.at/api/v3/publicholidays/${currentYear}/US`);
-
-      if (!response.ok) {
-        return getFallbackHolidays(today, sevenDaysFromNow);
-      }
-
-      const allHolidays = await response.json();
-      return allHolidays.filter(holiday => {
-        const [year, month, day] = (holiday.date || '').split('-').map(Number);
-        const holidayDate = new Date(year, month - 1, day);
-        return holidayDate >= today && holidayDate <= sevenDaysFromNow;
-      });
-    } catch {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const sevenDaysFromNow = new Date();
-      sevenDaysFromNow.setDate(today.getDate() + 7);
-      sevenDaysFromNow.setHours(23, 59, 59, 999);
-
-      return getFallbackHolidays(today, sevenDaysFromNow);
-    }
-  }
-
-  // Fallback holiday data
-  function getFallbackHolidays(today, sevenDaysFromNow) {
-    const currentYear = today.getFullYear();
-
-    const commonHolidays = [
-      { date: `${currentYear}-01-01`, name: "New Year's Day" },
-      { date: `${currentYear}-01-15`, name: 'Martin Luther King Jr. Day' },
-      { date: `${currentYear}-02-19`, name: 'Presidents Day' },
-      { date: `${currentYear}-05-27`, name: 'Memorial Day' },
-      { date: `${currentYear}-07-04`, name: 'Independence Day' },
-      { date: `${currentYear}-09-02`, name: 'Labor Day' },
-      { date: `${currentYear}-10-14`, name: 'Columbus Day' },
-      { date: `${currentYear}-11-11`, name: 'Veterans Day' },
-      { date: `${currentYear}-11-28`, name: 'Thanksgiving Day' },
-      { date: `${currentYear}-12-25`, name: 'Christmas Day' }
-    ];
-
-    return commonHolidays.filter(holiday => {
-      const [year, month, day] = (holiday.date || '').split('-').map(Number);
-      const holidayDate = new Date(year, month - 1, day);
-      return holidayDate >= today && holidayDate <= sevenDaysFromNow;
-    });
-  }
-
-  // Helper function to get appropriate emoji for holidays
-  function getHolidayEmoji(holidayName) {
-    const name = holidayName.toLowerCase();
-
-    if (name.includes('new year')) return '🎊';
-    if (name.includes('martin luther king')) return '✊';
-    if (name.includes('president')) return '🇺🇸';
-    if (name.includes('memorial')) return '🇺🇸';
-    if (name.includes('independence') || name.includes('july')) return '🎆';
-    if (name.includes('labor')) return '⚒️';
-    if (name.includes('columbus')) return '⛵';
-    if (name.includes('veteran')) return '🇺🇸';
-    if (name.includes('thanksgiving')) return '🦃';
-    if (name.includes('christmas')) return '🎄';
-
-    return '🎉'; // Default holiday emoji
-  }
-
-  // Helper function to format holiday date
-  function formatHolidayDate(dateString) {
-    const [year, month, day] = (dateString || '').split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-
-    const today = new Date();
-    const tomorrow = new Date();
-    tomorrow.setDate(today.getDate() + 1);
-
-    const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const tomorrowMidnight = new Date(
-      tomorrow.getFullYear(),
-      tomorrow.getMonth(),
-      tomorrow.getDate()
-    );
-    const dateMidnight = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-    if (dateMidnight.getTime() === todayMidnight.getTime()) {
-      return 'Today';
-    } else if (dateMidnight.getTime() === tomorrowMidnight.getTime()) {
-      return 'Tomorrow';
-    } else {
-      return date.toLocaleDateString('en-US', {
-        weekday: 'long',
-        month: 'short',
-        day: 'numeric'
-      });
-    }
-  }
-
-  function getDayNameInTimeZone(date, timeZone) {
-    return new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone }).format(date);
-  }
-
-  function getCurrentDecimalInTimeZone(date, timeZone) {
-    const parts = new Intl.DateTimeFormat('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-      timeZone
-    }).formatToParts(date);
-
-    const hour = Number(parts.find(part => part.type === 'hour')?.value ?? '0');
-    const minute = Number(parts.find(part => part.type === 'minute')?.value ?? '0');
-    return hour + minute / 60;
-  }
-
-  // Initialize widget function
-  async function initHoursWidget() {
-    const widget = document.getElementById('sbms-hours-widget');
-
-    // Prevent duplicate initialization
-    if (!widget || widget.dataset.initialized === 'true') {
+<script is:inline>
+  (() => {
+    const runtimeWindow = window;
+    if (runtimeWindow.__sbHoursWidgetInit) {
+      runtimeWindow.__sbHoursWidgetInit();
       return;
     }
-    widget.dataset.initialized = 'true';
 
-    const list = document.getElementById('hours-list');
-    const timeEl = document.getElementById('current-time');
-    const holidayMessagesEl = document.getElementById('holiday-messages');
-    const loadingEl = document.getElementById('loading-state');
-    const debugInfo = document.getElementById('debug-info');
+    const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-    // Get hours data from data attribute
-    /** @type {Array<any>} */
-    let hoursData = [];
-    const schoolTimeZone = widget.getAttribute('data-school-timezone') || 'America/New_York';
-    try {
-      const dataAttr = widget.getAttribute('data-hours');
-      if (dataAttr) {
-        hoursData = JSON.parse(dataAttr);
+    function formatTime(value) {
+      if (value === 0) return '';
+      const hours = Math.floor(value);
+      const minutes = Math.round((value - hours) * 60);
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      const displayHour = hours === 0 ? 12 : hours > 12 ? hours - 12 : hours;
+      return minutes === 0
+        ? `${displayHour} ${ampm}`
+        : `${displayHour}:${minutes.toString().padStart(2, '0')} ${ampm}`;
+    }
+
+    function updateCurrentTime(timeElement, timeZone) {
+      if (!timeElement) return;
+      timeElement.textContent = new Intl.DateTimeFormat('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZone
+      }).format(new Date());
+    }
+
+    function getIsoDateInTimeZone(date, timeZone) {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        timeZone
+      }).formatToParts(date);
+      const year = parts.find(p => p.type === 'year')?.value ?? '1970';
+      const month = parts.find(p => p.type === 'month')?.value ?? '01';
+      const day = parts.find(p => p.type === 'day')?.value ?? '01';
+      return `${year}-${month}-${day}`;
+    }
+
+    function addDaysToIso(isoDate, delta) {
+      const [year, month, day] = isoDate.split('-').map(Number);
+      const utc = new Date(Date.UTC(year, (month || 1) - 1, (day || 1) + delta));
+      return utc.toISOString().slice(0, 10);
+    }
+
+    function getDayNameInTimeZone(date, timeZone) {
+      return new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone }).format(date);
+    }
+
+    function getCurrentDecimalInTimeZone(date, timeZone) {
+      const parts = new Intl.DateTimeFormat('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hourCycle: 'h23',
+        timeZone
+      }).formatToParts(date);
+
+      const rawHour = Number(parts.find(part => part.type === 'hour')?.value ?? '0');
+      const hour = rawHour === 24 ? 0 : rawHour;
+      const minute = Number(parts.find(part => part.type === 'minute')?.value ?? '0');
+      return hour + minute / 60;
+    }
+
+    function formatNoticeDate(isoDate, todayIso, tomorrowIso) {
+      if (isoDate === todayIso) return 'Today';
+      if (isoDate === tomorrowIso) return 'Tomorrow';
+      const [year, month, day] = (isoDate || '').split('-').map(Number);
+      if (!year || !month || !day) return isoDate;
+      const date = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+      return new Intl.DateTimeFormat('en-US', {
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC'
+      }).format(date);
+    }
+
+    function initSingleWidget(widget) {
+      if (!(widget instanceof HTMLElement) || widget.dataset.initialized === 'true') {
+        return;
       }
-    } catch {
-      // Ignore malformed or missing serialized hours payload and keep defaults.
-    }
+      widget.dataset.initialized = 'true';
 
-    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const list = widget.querySelector('[data-hours-list]');
+      const timeEl = widget.querySelector('[data-hours-current-time]');
+      const noticesEl = widget.querySelector('[data-hours-notices]');
+      const loadingEl = widget.querySelector('[data-hours-loading]');
+      if (!(list instanceof HTMLElement) || !(loadingEl instanceof HTMLElement)) return;
 
-    let processedHoursData = {};
-    let upcomingHolidays = [];
-    let dataSource = 'content-collection';
+      const schoolTimeZone = widget.getAttribute('data-school-timezone') || 'America/New_York';
 
-    // Enable debug mode if URL contains ?debug=true
-    const urlParams = new URLSearchParams(window.location.search);
-    const debugMode = urlParams.get('debug') === 'true';
-    if (debugMode && debugInfo) {
-      debugInfo.classList.remove('hidden');
-    }
+      let hoursData = [];
+      let exceptionsData = [];
+      let holidaysData = [];
 
-    function updateDebugInfo() {
-      if (debugMode) {
-        const dataSourceEl = document.getElementById('data-source');
-        const daysCountEl = document.getElementById('days-count');
-        const holidaysCountEl = document.getElementById('holidays-count');
-        if (dataSourceEl) dataSourceEl.textContent = dataSource;
-        if (daysCountEl)
-          daysCountEl.textContent = Object.keys(processedHoursData).length.toString();
-        if (holidaysCountEl) holidaysCountEl.textContent = upcomingHolidays.length.toString();
-      }
-    }
-
-    // Process hours data from content collection
-    async function fetchHoursData() {
       try {
-        // Transform content collection data to widget format
-        const transformedData = {};
+        hoursData = JSON.parse(widget.getAttribute('data-hours') || '[]');
+      } catch {
+        hoursData = [];
+      }
+      try {
+        exceptionsData = JSON.parse(widget.getAttribute('data-exceptions') || '[]');
+      } catch {
+        exceptionsData = [];
+      }
+      try {
+        holidaysData = JSON.parse(widget.getAttribute('data-holidays') || '[]');
+      } catch {
+        holidaysData = [];
+      }
 
-        hoursData.forEach(entry => {
-          const data = entry;
-          const dayName = data.day_of_week;
+      const processedHoursData = {};
+      hoursData.forEach(entry => {
+        if (!entry || typeof entry.day_of_week !== 'string') return;
+        if (entry.closed) {
+          processedHoursData[entry.day_of_week] = {
+            start: 0,
+            end: 0,
+            before_care_offset: 0,
+            after_care_offset: 0,
+            aftercare_available: false,
+            closed: true,
+            note: typeof entry.note === 'string' ? entry.note.trim() : ''
+          };
+          return;
+        }
 
-          if (data.closed) {
-            transformedData[dayName] = {
-              start: 0,
-              end: 0,
-              before_care_offset: 0,
-              after_care_offset: 0,
-              aftercare_available: false,
-              closed: true
-            };
-          } else {
-            // Database already provides decimal times
-            // Use database values for regular hours
-            const standardStart = data.start_time || 8.5;
-            const standardEnd = data.end_time || 15;
+        const aftercareAvailable = entry.aftercare_available === true;
+        const afterCareOffset = aftercareAvailable ? Number(entry.after_care_offset || 0) : 0;
 
-            // Use database offsets
-            const beforeCareOffset = data.before_care_offset || 0;
-            let afterCareOffset = 0;
-            let aftercareAvailable = false;
+        processedHoursData[entry.day_of_week] = {
+          start: Number(entry.start_time || 8.5),
+          end: Number(entry.end_time || 15),
+          before_care_offset: Number(entry.before_care_offset || 0),
+          after_care_offset: afterCareOffset,
+          aftercare_available: aftercareAvailable && afterCareOffset > 0,
+          closed: false,
+          note: typeof entry.note === 'string' ? entry.note.trim() : ''
+        };
+      });
 
-            // Use database values for after care
-            afterCareOffset = data.after_care_offset || 0;
-            aftercareAvailable = afterCareOffset > 0;
+      function findExceptionForDate(isoDate) {
+        return (
+          exceptionsData.find(
+            ex =>
+              ex &&
+              typeof ex.start_date === 'string' &&
+              typeof ex.end_date === 'string' &&
+              isoDate >= ex.start_date &&
+              isoDate <= ex.end_date
+          ) || null
+        );
+      }
 
-            transformedData[dayName] = {
-              start: standardStart,
-              end: standardEnd,
-              before_care_offset: beforeCareOffset,
-              after_care_offset: afterCareOffset,
-              aftercare_available: aftercareAvailable,
-              closed: false
-            };
+      function renderWidget() {
+        loadingEl.classList.add('hidden');
+        list.classList.remove('hidden');
+        list.replaceChildren();
+
+        const now = new Date();
+        const todayIso = getIsoDateInTimeZone(now, schoolTimeZone);
+        const tomorrowIso = addDaysToIso(todayIso, 1);
+        const todayName = getDayNameInTimeZone(now, schoolTimeZone);
+        const todayIdx = DAYS.indexOf(todayName) >= 0 ? DAYS.indexOf(todayName) : now.getDay();
+        const currentTime = getCurrentDecimalInTimeZone(now, schoolTimeZone);
+
+        const orderedDays = [...DAYS.slice(todayIdx), ...DAYS.slice(0, todayIdx)];
+
+        orderedDays.forEach((day, index) => {
+          const dayIso = addDaysToIso(todayIso, index);
+          const baseInfo = processedHoursData[day];
+          const isToday = index === 0;
+          const activeException = findExceptionForDate(dayIso);
+
+          let effectiveInfo = baseInfo ? { ...baseInfo } : null;
+          if (activeException) {
+            if (activeException.exception_type === 'closed') {
+              effectiveInfo = {
+                start: 0,
+                end: 0,
+                before_care_offset: 0,
+                after_care_offset: 0,
+                aftercare_available: false,
+                closed: true,
+                note: activeException.reason || activeException.title
+              };
+            } else if (
+              activeException.exception_type === 'modified_hours' &&
+              typeof activeException.open_time_decimal === 'number' &&
+              typeof activeException.close_time_decimal === 'number'
+            ) {
+              const beforeOffset =
+                typeof activeException.before_care_offset === 'number'
+                  ? Math.max(0, activeException.before_care_offset)
+                  : (baseInfo?.before_care_offset ?? 0);
+              const afterOffset =
+                typeof activeException.after_care_offset === 'number'
+                  ? Math.max(0, activeException.after_care_offset)
+                  : 0;
+              effectiveInfo = {
+                start: activeException.open_time_decimal,
+                end: activeException.close_time_decimal,
+                before_care_offset: beforeOffset,
+                after_care_offset: afterOffset,
+                aftercare_available: afterOffset > 0,
+                closed: false,
+                note: activeException.reason || activeException.title
+              };
+            }
           }
+
+          const li = document.createElement('li');
+          li.className = 'p-3 rounded-lg transition-all duration-300';
+          li.style.minHeight = '60px';
+
+          if (isToday) {
+            li.classList.add('bg-white', 'shadow-md', 'border', 'border-stone-beige');
+          }
+
+          if (!effectiveInfo || effectiveInfo.closed) {
+            li.classList.add('opacity-75');
+            const header = document.createElement('div');
+            header.className = 'flex justify-between items-center';
+            const daySpan = document.createElement('span');
+            daySpan.className = 'font-semibold text-sm';
+            daySpan.textContent = day;
+            const statusSpan = document.createElement('span');
+            statusSpan.className = activeException
+              ? 'text-xs font-semibold text-orange-700'
+              : 'text-xs opacity-75';
+            statusSpan.textContent = activeException
+              ? `Closed (${activeException.title})`
+              : 'Closed';
+            header.append(daySpan, statusSpan);
+            li.appendChild(header);
+
+            if (effectiveInfo?.note) {
+              const noteEl = document.createElement('div');
+              noteEl.className = 'text-xs mt-1 opacity-75';
+              noteEl.textContent = effectiveInfo.note;
+              li.appendChild(noteEl);
+            }
+          } else {
+            const beforeCareStart = Math.max(
+              0,
+              effectiveInfo.start - effectiveInfo.before_care_offset
+            );
+            const aftercareAvailable = effectiveInfo.aftercare_available === true;
+            const actualAfterCareOffset = aftercareAvailable
+              ? effectiveInfo.after_care_offset || 0
+              : 0;
+            const afterCareEnd = effectiveInfo.end + actualAfterCareOffset;
+            const totalSpan = afterCareEnd - beforeCareStart;
+
+            const beforeCareWidth =
+              totalSpan > 0 ? (effectiveInfo.before_care_offset / totalSpan) * 100 : 0;
+            const regularWidth =
+              totalSpan > 0 ? ((effectiveInfo.end - effectiveInfo.start) / totalSpan) * 100 : 0;
+            const afterCareWidth =
+              totalSpan > 0 && aftercareAvailable ? (actualAfterCareOffset / totalSpan) * 100 : 0;
+
+            const header = document.createElement('div');
+            header.className = 'flex justify-between items-center mb-2';
+            const daySpan = document.createElement('span');
+            daySpan.className = 'font-semibold text-sm';
+            daySpan.textContent = activeException ? `${day} (Modified)` : day;
+            const rangeSpan = document.createElement('span');
+            rangeSpan.className = 'text-xs opacity-85';
+            rangeSpan.textContent = `${formatTime(beforeCareStart)}${afterCareEnd > beforeCareStart ? `–${formatTime(afterCareEnd)}` : ''}`;
+            header.append(daySpan, rangeSpan);
+            li.appendChild(header);
+
+            // Outer wrapper keeps overflow visible so the "Now" tooltip is never clipped;
+            // inner bar wrapper applies rounded clipping to the colored segments.
+            const barWrapper = document.createElement('div');
+            barWrapper.className = 'relative h-3';
+
+            const track = document.createElement('div');
+            track.className = 'absolute inset-0 bg-gray-200 rounded-full overflow-hidden';
+
+            if (beforeCareWidth > 0) {
+              const seg = document.createElement('div');
+              seg.className =
+                'absolute h-full bg-moss-green flex items-center justify-center text-xs text-white font-medium';
+              seg.style.width = `${beforeCareWidth}%`;
+              seg.style.left = '0%';
+              track.appendChild(seg);
+            }
+
+            const regSeg = document.createElement('div');
+            regSeg.className =
+              'absolute h-full bg-forest-canopy flex items-center justify-center text-xs text-white font-medium';
+            regSeg.style.width = `${regularWidth}%`;
+            regSeg.style.left = `${beforeCareWidth}%`;
+            regSeg.style.minWidth = '20%';
+            track.appendChild(regSeg);
+
+            if (afterCareWidth > 0) {
+              const afterSeg = document.createElement('div');
+              afterSeg.className =
+                'absolute h-full bg-sunlight-gold flex items-center justify-center text-xs text-white font-medium';
+              afterSeg.style.width = `${afterCareWidth}%`;
+              afterSeg.style.left = `${beforeCareWidth + regularWidth}%`;
+              track.appendChild(afterSeg);
+            }
+
+            barWrapper.appendChild(track);
+
+            if (
+              isToday &&
+              totalSpan > 0 &&
+              currentTime >= beforeCareStart &&
+              currentTime <= afterCareEnd
+            ) {
+              const position = ((currentTime - beforeCareStart) / totalSpan) * 100;
+              const indicator = document.createElement('div');
+              indicator.className =
+                'absolute w-0.5 h-5 bg-red-500 shadow-lg rounded-sm -top-1 z-10';
+              indicator.style.left = `${Math.min(98, Math.max(1, position))}%`;
+
+              const tooltip = document.createElement('div');
+              tooltip.className =
+                'absolute -top-7 left-1/2 -translate-x-1/2 bg-gray-800 text-white text-xs px-2 py-0.5 rounded whitespace-nowrap pointer-events-none';
+              tooltip.textContent = `Now: ${formatTime(currentTime)}`;
+              indicator.appendChild(tooltip);
+              barWrapper.appendChild(indicator);
+            }
+
+            li.appendChild(barWrapper);
+
+            if (!aftercareAvailable) {
+              const subNote = document.createElement('div');
+              subNote.className = 'text-xs text-center mt-1 opacity-70';
+              subNote.textContent = `No aftercare • Closes at ${formatTime(effectiveInfo.end)}`;
+              li.appendChild(subNote);
+            }
+
+            if (effectiveInfo.note) {
+              const noteEl = document.createElement('div');
+              noteEl.className = 'text-xs text-center mt-1 text-forest-canopy font-medium';
+              noteEl.textContent = effectiveInfo.note;
+              li.appendChild(noteEl);
+            }
+          }
+
+          list.appendChild(li);
         });
 
-        processedHoursData = transformedData;
-        dataSource = 'content-collection';
+        if (noticesEl instanceof HTMLElement) {
+          noticesEl.replaceChildren();
 
-        // Fetch holidays
-        const holidaysData = await fetchUpcomingHolidays();
-        upcomingHolidays = holidaysData || [];
-      } catch {
-        // Fallback to default hours - will always provide something to display
-        processedHoursData = {
-          Sunday: {
-            start: 0,
-            end: 0,
-            before_care_offset: 0,
-            after_care_offset: 0,
-            aftercare_available: false,
-            closed: true
-          },
-          Monday: {
-            start: 8.5,
-            end: 15,
-            before_care_offset: 1,
-            after_care_offset: 2.5,
-            aftercare_available: true,
-            closed: false
-          },
-          Tuesday: {
-            start: 8.5,
-            end: 15,
-            before_care_offset: 1,
-            after_care_offset: 2.5,
-            aftercare_available: true,
-            closed: false
-          },
-          Wednesday: {
-            start: 8.5,
-            end: 15,
-            before_care_offset: 1,
-            after_care_offset: 2.5,
-            aftercare_available: true,
-            closed: false
-          },
-          Thursday: {
-            start: 8.5,
-            end: 15,
-            before_care_offset: 1,
-            after_care_offset: 2.5,
-            aftercare_available: true,
-            closed: false
-          },
-          Friday: {
-            start: 8.5,
-            end: 15,
-            before_care_offset: 1,
-            after_care_offset: 0,
-            aftercare_available: false,
-            closed: false
-          },
-          Saturday: {
-            start: 0,
-            end: 0,
-            before_care_offset: 0,
-            after_care_offset: 0,
-            aftercare_available: false,
-            closed: true
-          }
-        };
-        upcomingHolidays = [];
-        dataSource = 'fallback-after-error';
+          // Render published school schedule exceptions first (authoritative closures/modified hours)
+          exceptionsData.forEach(ex => {
+            if (!ex || typeof ex.title !== 'string') return;
+            const card = document.createElement('div');
+            card.className =
+              'flex items-start bg-orange-100 border-l-4 border-orange-600 p-3 rounded text-sm font-medium text-earth-brown shadow-sm mt-3';
+            const body = document.createElement('div');
+            body.className = 'flex-1';
+            const titleEl = document.createElement('div');
+            titleEl.className = 'font-semibold';
+            titleEl.textContent =
+              ex.exception_type === 'closed'
+                ? `School Closed: ${ex.title}`
+                : `Modified Hours: ${ex.title}`;
+            body.appendChild(titleEl);
+            if (ex.reason) {
+              const reasonEl = document.createElement('div');
+              reasonEl.className = 'text-xs opacity-90 mt-1 leading-tight';
+              reasonEl.textContent = ex.reason;
+              body.appendChild(reasonEl);
+            }
+            const dateEl = document.createElement('div');
+            dateEl.className = 'text-xs opacity-75 mt-1';
+            dateEl.textContent =
+              ex.start_date === ex.end_date
+                ? formatNoticeDate(ex.start_date, todayIso, tomorrowIso)
+                : `${formatNoticeDate(ex.start_date, todayIso, tomorrowIso)} – ${formatNoticeDate(ex.end_date, todayIso, tomorrowIso)}`;
+            body.appendChild(dateEl);
+            card.appendChild(body);
+            noticesEl.appendChild(card);
+          });
+
+          // Render upcoming US federal holidays that are not already covered by an explicit exception
+          holidaysData.forEach(holiday => {
+            if (!holiday || typeof holiday.name !== 'string' || typeof holiday.date !== 'string') {
+              return;
+            }
+            if (findExceptionForDate(holiday.date)) return;
+
+            const card = document.createElement('div');
+            card.className =
+              'flex items-start bg-amber-50 border-l-4 border-sunlight-gold p-3 rounded text-sm font-medium text-earth-brown shadow-sm mt-3';
+            const body = document.createElement('div');
+            body.className = 'flex-1';
+            const titleEl = document.createElement('div');
+            titleEl.className = 'font-semibold';
+            titleEl.textContent = holiday.name;
+            const msgEl = document.createElement('div');
+            msgEl.className = 'text-xs opacity-90 mt-1 leading-tight';
+            msgEl.textContent =
+              'Upcoming federal holiday — school may be closed or have modified hours. Please confirm with the school office.';
+            const dateEl = document.createElement('div');
+            dateEl.className = 'text-xs opacity-75 mt-1';
+            dateEl.textContent = formatNoticeDate(holiday.date, todayIso, tomorrowIso);
+            body.append(titleEl, msgEl, dateEl);
+            card.appendChild(body);
+            noticesEl.appendChild(card);
+          });
+        }
       }
 
-      updateDebugInfo();
-    }
-
-    // Enhanced render widget function
-    function renderWidget() {
-      // Hide loading state and show list
-      loadingEl.classList.add('hidden');
-      list.classList.remove('hidden');
-      list.innerHTML = '';
-
-      const now = new Date();
-      const todayName = getDayNameInTimeZone(now, schoolTimeZone);
-      const todayIdx = days.indexOf(todayName) >= 0 ? days.indexOf(todayName) : now.getDay();
-      const currentTime = getCurrentDecimalInTimeZone(now, schoolTimeZone);
-
-      // Reorder days starting with today, then continue through the week
-      const orderedDays = [...days.slice(todayIdx), ...days.slice(0, todayIdx)];
-
-      orderedDays.forEach((day, index) => {
-        const info = processedHoursData[day];
-        const isToday = day === days[todayIdx];
-        const effectiveInfo = info ? { ...info } : null;
-
-        const li = document.createElement('li');
-        li.className = 'p-3 rounded-lg transition-all duration-300';
-        li.style.minHeight = '60px';
-
-        // Add today highlight
-        if (isToday) {
-          li.classList.add('bg-white', 'shadow-md', 'border', 'border-stone-beige');
-        }
-
-        if (!effectiveInfo || effectiveInfo.closed) {
-          li.classList.add('opacity-60');
-          li.innerHTML = `
-            <div class="flex justify-between items-center">
-              <span class="font-semibold text-sm">${day}</span>
-              <span class="text-xs opacity-75">Closed</span>
-            </div>
-          `;
-        } else {
-          const beforeCareStart = Math.max(
-            0,
-            effectiveInfo.start - effectiveInfo.before_care_offset
-          );
-
-          // Check if aftercare is available for this day
-          const aftercareAvailable = effectiveInfo.aftercare_available === true;
-          const actualAfterCareOffset = aftercareAvailable
-            ? effectiveInfo.after_care_offset || 0
-            : 0;
-          const afterCareEnd = effectiveInfo.end + actualAfterCareOffset;
-
-          // Calculate total span for percentage calculations
-          const totalSpan = afterCareEnd - beforeCareStart;
-
-          // Calculate widths for visual bars
-          const beforeCareWidth =
-            totalSpan > 0 ? (effectiveInfo.before_care_offset / totalSpan) * 100 : 0;
-          const regularWidth =
-            totalSpan > 0 ? ((effectiveInfo.end - effectiveInfo.start) / totalSpan) * 100 : 0;
-          const afterCareWidth =
-            totalSpan > 0 && aftercareAvailable ? (actualAfterCareOffset / totalSpan) * 100 : 0;
-
-          li.innerHTML = `
-            <div class="flex justify-between items-center mb-2">
-              <span class="font-semibold text-sm">${day}</span>
-              <span class="text-xs opacity-85">${formatTime(beforeCareStart)}${afterCareEnd > beforeCareStart ? `–${formatTime(afterCareEnd)}` : ''}</span>
-            </div>
-            <div class="relative h-3 bg-gray-200 rounded-full overflow-hidden">
-              ${
-                beforeCareWidth > 0
-                  ? `
-                <div class="absolute h-full bg-moss-green flex items-center justify-center text-xs text-white font-medium" 
-                     style="width: ${beforeCareWidth}%; left: 0%">
-                  ${beforeCareWidth > 15 ? formatTime(beforeCareStart) : ''}
-                </div>
-              `
-                  : ''
-              }
-              <div class="absolute h-full bg-forest-canopy flex items-center justify-center text-xs text-white font-medium" 
-                   style="width: ${regularWidth}%; left: ${beforeCareWidth}%; min-width: 20%;">
-                ${regularWidth > 20 ? formatTime(effectiveInfo.start) : ''}
-              </div>
-              ${
-                afterCareWidth > 0
-                  ? `
-                <div class="absolute h-full bg-sunlight-gold flex items-center justify-center text-xs text-white font-medium" 
-                     style="width: ${afterCareWidth}%; left: ${beforeCareWidth + regularWidth}%">
-                  ${afterCareWidth > 15 ? formatTime(effectiveInfo.end) : ''}
-                </div>
-              `
-                  : ''
-              }
-            </div>
-            ${
-              !aftercareAvailable
-                ? `
-              <div class="text-xs text-center mt-1 opacity-60">
-                ${day === 'Friday' ? '⏰ Closes at 3:00 PM' : '🚫 No aftercare available'}
-              </div>
-            `
-                : ''
-            }
-          `;
-
-          // Add current time indicator for today
-          if (
-            isToday &&
-            totalSpan > 0 &&
-            currentTime >= beforeCareStart &&
-            currentTime <= afterCareEnd
-          ) {
-            const position = ((currentTime - beforeCareStart) / totalSpan) * 100;
-            const indicator = document.createElement('div');
-            indicator.className = 'absolute w-0.5 h-5 bg-red-500 shadow-lg rounded-sm -top-1 z-10';
-            indicator.style.left = `${Math.min(98, Math.max(1, position))}%`;
-            li.querySelector('.relative').appendChild(indicator);
-
-            // Add current time tooltip
-            const tooltip = document.createElement('div');
-            tooltip.className =
-              'absolute -top-8 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white text-xs px-2 py-1 rounded whitespace-nowrap';
-            tooltip.textContent = `Now: ${formatTime(currentTime)}`;
-            indicator.appendChild(tooltip);
-          }
-        }
-
-        // Add staggered fade-in animation
-        li.style.opacity = '0';
-        li.style.transform = 'translateY(10px)';
-        li.style.transition = 'opacity 0.5s ease, transform 0.5s ease';
-        li.style.transitionDelay = `${index * 100}ms`;
-
-        list.appendChild(li);
-
-        // Trigger animation
-        setTimeout(
-          () => {
-            li.style.opacity = '1';
-            li.style.transform = 'translateY(0)';
-          },
-          50 + index * 100
-        );
-      });
-
-      // Render holiday messages
-      renderHolidayMessages();
-    }
-
-    // Render holiday messages with clean styling
-    function renderHolidayMessages() {
-      holidayMessagesEl.innerHTML = '';
-
-      upcomingHolidays.forEach((holiday, index) => {
-        const holidayEl = document.createElement('div');
-        holidayEl.className =
-          'flex items-start bg-orange-100 border-l-4 border-orange-600 p-3 rounded text-sm font-medium text-earth-brown shadow-sm mt-3';
-        holidayEl.style.opacity = '0';
-        holidayEl.style.transform = 'translateY(10px)';
-        holidayEl.style.transition = 'opacity 0.5s ease, transform 0.5s ease';
-        holidayEl.style.transitionDelay = `${(days.length + index) * 100}ms`;
-
-        // Determine holiday emoji based on the holiday name
-        const holidayEmoji = getHolidayEmoji(holiday.name || holiday.localName);
-
-        // Create message about potential hour changes
-        const holidayMessage =
-          'School may be closed or have modified hours. Please check with the school office for specific holiday scheduling.';
-
-        holidayEl.innerHTML = `
-          <span class="mr-2 text-lg">${holidayEmoji}</span>
-          <div class="flex-1">
-            <div class="font-semibold">${holiday.name || holiday.localName}</div>
-            <div class="text-xs opacity-90 mt-1 leading-tight">${holidayMessage}</div>
-            <div class="text-xs opacity-75 mt-1">
-              ${formatHolidayDate(holiday.date)}
-            </div>
-          </div>
-        `;
-
-        holidayMessagesEl.appendChild(holidayEl);
-
-        // Trigger animation
-        setTimeout(
-          () => {
-            holidayEl.style.opacity = '1';
-            holidayEl.style.transform = 'translateY(0)';
-          },
-          50 + (days.length + index) * 100
-        );
-      });
-    }
-
-    // Initialize the widget
-    try {
-      await fetchHoursData();
-      updateCurrentTime(timeEl);
+      updateCurrentTime(timeEl, schoolTimeZone);
       renderWidget();
-
-      // Update time every minute
-      setInterval(() => updateCurrentTime(timeEl), 60000);
-    } catch {
-      // Widget should still render with fallback data, so don't show error message
+      setInterval(() => updateCurrentTime(timeEl, schoolTimeZone), 60_000);
     }
-  }
 
-  // Check if DOM is already loaded, otherwise wait for it
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initHoursWidget);
-  } else {
-    // DOM is already loaded, initialize immediately
-    initHoursWidget();
-  }
+    function initAllHoursWidgets() {
+      document.querySelectorAll('[data-hours-widget]').forEach(initSingleWidget);
+    }
+
+    runtimeWindow.__sbHoursWidgetInit = initAllHoursWidgets;
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initAllHoursWidgets);
+    } else {
+      initAllHoursWidgets();
+    }
+    document.addEventListener('astro:page-load', initAllHoursWidgets);
+  })();
 </script>
-
-<style>
-  /* Ensure proper visibility and layout */
-  #sbms-hours-widget * {
-    box-sizing: border-box;
-  }
-
-  /* Responsive adjustments */
-  @media (max-width: 480px) {
-    #sbms-legend {
-      flex-wrap: wrap;
-      gap: 0.5rem;
-    }
-
-    #sbms-legend span {
-      font-size: 0.75rem;
-    }
-  }
-</style>

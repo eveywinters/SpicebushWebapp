@@ -66,7 +66,7 @@ const errorKey = Astro.url.searchParams.get('error');
 
     {/* Enable / disable — native form, works without JS. */}
     <form method="post" action="/api/admin/settings" class="mb-6">
-      <input type="hidden" name="redirectTo" value="/admin/ticker" />
+      <input type="hidden" name="redirectTo" value="/admin/ticker?saved=1" />
       <input type="hidden" name="ticker_enabled" value={enabled ? 'false' : 'true'} />
       <div
         class="flex items-center justify-between rounded-xl border border-stone-beige bg-white p-4"
@@ -90,7 +90,7 @@ const errorKey = Astro.url.searchParams.get('error');
 
     {/* Items editor — JS-driven (the JSON array is serialized on submit). */}
     <form method="post" action="/api/admin/settings" id="ticker-form" class="space-y-4">
-      <input type="hidden" name="redirectTo" value="/admin/ticker" />
+      <input type="hidden" name="redirectTo" value="/admin/ticker?saved=1" />
       <input type="hidden" name="ticker_items" id="ticker-items-input" value="[]" />
 
       <div class="flex items-center justify-between">
