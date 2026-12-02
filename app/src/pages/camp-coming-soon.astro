@@ -3,8 +3,16 @@ import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import { db } from '@lib/db';
+import { logServerError } from '@lib/server-logger';
 
-const settings = await db.content.getAllSettings();
+let settings: Record<string, unknown> = {};
+try {
+  settings = await db.content.getAllSettings();
+} catch (error) {
+  logServerError('Failed to load settings for camp-coming-soon', error, {
+    page: '/camp-coming-soon'
+  });
+}
 
 const asString = (value: unknown, fallback = ''): string => {
   if (typeof value === 'string' && value.trim()) return value.trim();

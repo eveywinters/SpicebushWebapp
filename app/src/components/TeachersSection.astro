@@ -1,6 +1,7 @@
 ---
 import { Mail } from 'lucide-astro';
 import { db, type ContentEntry } from '@lib/db';
+import { logServerError } from '@lib/server-logger';
 import OptimizedImage from '@components/OptimizedImage.astro';
 import { buildPhotoSlugResolver, toPhotoLookupEntry } from '@lib/photo-slug-resolver';
 
@@ -60,7 +61,14 @@ const asRecord = (value: unknown): Record<string, unknown> => {
   return {};
 };
 
-const photoEntries = (await db.content.getCollection('photos')) as PhotoContentEntry[];
+let photoEntries: PhotoContentEntry[] = [];
+try {
+  photoEntries = (await db.content.getCollection('photos')) as PhotoContentEntry[];
+} catch (error) {
+  logServerError('Failed to load photo collection for teachers', error, {
+    component: 'TeachersSection'
+  });
+}
 const resolvePhotoSlug = buildPhotoSlugResolver(
   photoEntries.map(entry => toPhotoLookupEntry(entry.slug, asRecord(entry.data)))
 );
@@ -112,7 +120,12 @@ const toViewModel = (entry: StaffContentEntry): StaffViewModel | null => {
   };
 };
 
-const staffEntries = await db.content.getCollection('staff');
+let staffEntries: StaffContentEntry[] = [];
+try {
+  staffEntries = (await db.content.getCollection('staff')) as StaffContentEntry[];
+} catch (error) {
+  logServerError('Failed to load staff collection', error, { component: 'TeachersSection' });
+}
 const sortedStaff = staffEntries
   .map(toViewModel)
   .filter((staffMember): staffMember is StaffViewModel => staffMember !== null)

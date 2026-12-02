@@ -18,8 +18,8 @@ Live site: https://spicebushmontessori.org
 | File content | Astro content collections | `src/content.config.ts` (glob loaders over `src/content/*`) |
 | React | Selective islands | `TuitionCalculator.tsx`, admin components |
 | Database | Neon PostgreSQL | Via `NETLIFY_DATABASE_URL`, accessed through `pg` client |
-| Auth | Magic-link admin sessions | Cookie-based validation |
-| Email | Configurable provider | Resend, SendGrid, Postmark, or Unione -- externalized at build via Rollup |
+| Auth | Auth0 or magic-link admin sessions | Cookie-based validation (`AUTH_PROVIDER`) |
+| Email | Configurable provider | SendGrid (default) or UniOne (`SENDGRID_API_KEY` / `UNIONE_API_KEY`) via native `fetch` |
 
 ---
 
@@ -163,10 +163,8 @@ Low-level SQL uses `queryFirst()` and `queryRows()` from `@lib/db/client`.
 
 | Variable | Provider |
 |----------|----------|
-| `UNIONE_API_KEY` (+ optional `UNIONE_REGION`) | Unione |
-| `RESEND_API_KEY` | Resend |
-| `SENDGRID_API_KEY` | SendGrid |
-| `POSTMARK_SERVER_TOKEN` | Postmark |
+| `SENDGRID_API_KEY` | SendGrid (default) |
+| `UNIONE_API_KEY` (+ optional `UNIONE_REGION`, defaults to `us`) | UniOne |
 
 ### Deploy / CI
 

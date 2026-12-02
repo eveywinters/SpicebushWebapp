@@ -1,5 +1,5 @@
 import { logError } from '@lib/error-logger';
-import { CacheStore, calculateCacheStats } from './cache';
+import { CacheStore, calculateCacheStats, bumpSettingsCacheVersion } from './cache';
 import { queryFirst, queryRows } from './client';
 import type { ContentEntry, ContentRow, SettingRow } from './types';
 
@@ -349,13 +349,16 @@ export const cacheUtils = {
     cache.clear(`entry:${collection}`);
     if (collection === 'settings') {
       cache.clear('setting:');
+      bumpSettingsCacheVersion();
     }
   },
   invalidateSettings() {
     cache.clear('setting:');
+    bumpSettingsCacheVersion();
   },
   clearAll() {
     cache.clear();
+    bumpSettingsCacheVersion();
   },
   getMetrics() {
     const stats = calculateCacheStats(cache);

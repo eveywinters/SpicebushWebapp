@@ -213,6 +213,57 @@ describe('EmailService', () => {
     expect(request.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('defaults UniOne to US endpoint, forwards attachments, and chunks recipients past 500', async () => {
+    process.env.EMAIL_SERVICE = 'unione';
+    process.env.UNIONE_API_KEY = 'unione-key';
+    delete process.env.UNIONE_REGION;
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(
+        async () => new Response(JSON.stringify({ job_id: 'u-batch' }), { status: 200 })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const recipients = Array.from({ length: 502 }, (_, i) => `parent${i}@example.com`);
+    const result = await new EmailService().send({
+      to: recipients,
+      subject: 'Newsletter',
+      text: 'Body',
+      attachments: [
+        {
+          filename: 'calendar.pdf',
+          content: Buffer.from('%PDF-1.7'),
+          contentType: 'application/pdf'
+        }
+      ]
+    });
+
+    expect(result.success).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [firstUrl, firstReq] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const [, secondReq] = fetchMock.mock.calls[1] as [string, RequestInit];
+    expect(firstUrl).toContain('https://us1.unione.io/');
+
+    const firstPayload = JSON.parse(String(firstReq.body)) as {
+      message: {
+        recipients: Array<{ email: string }>;
+        attachments: Array<{ type: string; name: string; content: string }>;
+      };
+    };
+    const secondPayload = JSON.parse(String(secondReq.body)) as {
+      message: { recipients: Array<{ email: string }> };
+    };
+    expect(firstPayload.message.recipients).toHaveLength(500);
+    expect(secondPayload.message.recipients).toHaveLength(2);
+    expect(firstPayload.message.attachments).toEqual([
+      {
+        type: 'application/pdf',
+        name: 'calendar.pdf',
+        content: Buffer.from('%PDF-1.7').toString('base64')
+      }
+    ]);
+  });
+
   it('times out a hung UniOne request instead of waiting forever', async () => {
     process.env.EMAIL_SERVICE = 'unione';
     process.env.UNIONE_API_KEY = 'unione-key';

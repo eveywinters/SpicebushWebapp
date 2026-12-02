@@ -3,8 +3,14 @@ import { requestAdminMagicLink } from '@lib/auth/admin-session';
 import { isAllowedAdminLoginEmail } from '@lib/admin-config';
 import { isAuth0Provider } from '@lib/auth/provider';
 import { resolveRequestIp } from '@lib/form-security';
+import { createSlidingWindowRateLimiter } from '@lib/rate-limit';
 import { logServerError } from '@lib/server-logger';
 import { safeRedirectPathOr } from '@lib/safe-redirect';
+
+const requestLinkIpLimiter = createSlidingWindowRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  maxRequests: 10
+});
 
 const DEFAULT_REDIRECT = '/auth/sign-in';
 const SUCCESS_NOTICE = 'check-email';
@@ -76,6 +82,25 @@ const handleRequest: APIRoute = async context => {
   try {
     const { email, redirectTo, nextPath, isForm } = await parseEmail(context.request);
     const locals = context.locals as unknown as Record<string, unknown>;
+    const requestIp = getRequestIp(context.request, locals);
+    const ipLimit = requestLinkIpLimiter.check(requestIp || 'unknown');
+    if (!ipLimit.allowed) {
+      if (isForm) {
+        return context.redirect(appendPathParam(redirectTo, 'error', 'rate-limited'));
+      }
+      return new Response(
+        JSON.stringify({
+          error: 'Too many sign-in link requests. Please wait a few minutes and try again.'
+        }),
+        {
+          status: 429,
+          headers: {
+            'Content-Type': 'application/json',
+            'Retry-After': String(ipLimit.retryAfterSeconds)
+          }
+        }
+      );
+    }
 
     if (isAuth0Provider()) {
       if (isForm) {

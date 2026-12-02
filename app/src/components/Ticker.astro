@@ -1,5 +1,6 @@
 ---
 import { db } from '@lib/db';
+import { logServerError } from '@lib/server-logger';
 
 interface Props {
   /** `strip` = compact site-wide header bar; `section` = larger homepage block. */
@@ -10,7 +11,12 @@ const { variant = 'strip' } = Astro.props;
 
 // Public render path — already filtered (enabled, expiry, ≤5) and href-validated by the lib (the
 // render-time trust boundary). Inert when disabled/empty: the component returns NOTHING below.
-const items = await db.ticker.getActiveTickerItems();
+let items: Awaited<ReturnType<typeof db.ticker.getActiveTickerItems>> = [];
+try {
+  items = await db.ticker.getActiveTickerItems();
+} catch (error) {
+  logServerError('Failed to load ticker items', error, { component: 'Ticker' });
+}
 
 const isSection = variant === 'section';
 ---

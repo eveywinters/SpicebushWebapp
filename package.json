@@ -1,17 +1,9 @@
 {
+  "name": "spicebush-webapp-root",
+  "private": true,
   "scripts": {
-    "dev": "netlify dev",
-    "build": "astro build",
-    "deploy": "netlify deploy"
-  },
-  "dependencies": {
-    "@browsermcp/mcp": "^0.1.3",
-    "@supabase/supabase-js": "^2.58.0",
-    "node-fetch": "^2.7.0",
-    "puppeteer-mcp-server": "^0.7.2"
-  },
-  "devDependencies": {
-    "netlify-cli": "^23.5.0",
-    "supabase": "^2.48.3"
+    "dev": "npx --yes netlify-cli@27 dev",
+    "build": "npm --prefix app run build",
+    "deploy": "npx --yes netlify-cli@27 deploy --dir=app/dist"
   }
 }

@@ -73,6 +73,16 @@ export class CacheStore {
   }
 }
 
+let settingsCacheVersion = 0;
+
+export function getSettingsCacheVersion(): number {
+  return settingsCacheVersion;
+}
+
+export function bumpSettingsCacheVersion(): void {
+  settingsCacheVersion += 1;
+}
+
 export function calculateCacheStats(store: CacheStore) {
   const now = Date.now();
   let validEntries = 0;

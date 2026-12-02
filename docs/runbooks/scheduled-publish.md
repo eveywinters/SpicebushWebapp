@@ -6,9 +6,10 @@ automatically when its time arrives. A Netlify **scheduled function** flips due 
 
 ## How it works
 
-- **Function:** `app/netlify/functions/publish-scheduled-blog-posts.ts` — in-file
-  `export const config = { schedule: '*/5 * * * *' }` (every 5 minutes, R3-F12), mirroring the
-  existing `process-announcement-email-jobs` cron. Not `netlify.toml` (R1-F14).
+- **Function:** `app/netlify/functions/publish-scheduled-blog-posts.ts` — pure Netlify Functions v2
+  (`export default` + `export const config: Config = { schedule: '*/5 * * * *' }`, every 5 minutes,
+  R3-F12), mirroring the other v2 scheduled functions (`process-announcement-email-jobs`,
+  `process-donation-email-jobs`, `run-retention-cleanup`). Not `netlify.toml` (R1-F14).
 - **Worker:** `app/src/lib/blog-scheduled-publish.ts` → `publishDueScheduledPosts()`. It selects
   `type='blog' AND status='scheduled'` rows and, for each, flips `status` to `published` **iff**
   `data.publishedAt` is at or before now per `isDueScheduledPublishAt` — the SAME contract the

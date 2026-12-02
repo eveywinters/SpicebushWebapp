@@ -36,7 +36,7 @@ Trigger a rollback if any of the following are true after a production deploy:
    - `PUBLIC_SITE_URL`
    - `AUTH_PROVIDER`
    - `ADMIN_EMAILS`
-   - Email provider key (`UNIONE_API_KEY`, `RESEND_API_KEY`, `SENDGRID_API_KEY`, or `POSTMARK_SERVER_TOKEN`)
+   - Email provider key (`SENDGRID_API_KEY` or `UNIONE_API_KEY`)
 3. If any variable was changed as part of the failed deploy, revert it to its previous value.
 
 ### 2c. Verify the Rollback

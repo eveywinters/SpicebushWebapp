@@ -19,6 +19,7 @@ import {
 } from 'lucide-astro';
 import { db } from '@lib/db';
 import type { CampWeekView } from '@lib/db/camp';
+import { logServerError } from '@lib/server-logger';
 import { getTurnstileSiteKey } from '@lib/turnstile-config';
 
 interface WeekAction {
@@ -32,9 +33,16 @@ interface WeekAction {
 const locals = Astro.locals as Record<string, unknown>;
 const isAdmin = locals.isAdmin === true;
 
-const settings = await db.content.getAllSettings();
-const campAdminData = isAdmin ? await db.camp.getCampAdminData() : null;
-const publicWeeksLoaded = isAdmin ? [] : await db.camp.getPublishedCampWeeks();
+let settings: Record<string, unknown> = {};
+let campAdminData: Awaited<ReturnType<typeof db.camp.getCampAdminData>> | null = null;
+let publicWeeksLoaded: CampWeekView[] = [];
+try {
+  settings = await db.content.getAllSettings();
+  campAdminData = isAdmin ? await db.camp.getCampAdminData() : null;
+  publicWeeksLoaded = isAdmin ? [] : await db.camp.getPublishedCampWeeks();
+} catch (error) {
+  logServerError('Failed to load camp page data', error, { page: '/camp' });
+}
 const campAvailable = isAdmin ? Boolean(campAdminData?.available) : true;
 const campErrorMessage = isAdmin ? (campAdminData?.errorMessage ?? null) : null;
 const turnstileSiteKey = getTurnstileSiteKey();
