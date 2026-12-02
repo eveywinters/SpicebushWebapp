@@ -14,6 +14,15 @@ const paragraphParts = (value: string): string[] =>
     .split(/\n{2,}/)
     .map(part => part.trim())
     .filter(part => part.length > 0);
+
+const sanitizeFaqHref = (rawUrl: string | undefined): string | null => {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+  if (/^(https?:|mailto:|tel:)/i.test(trimmed)) return trimmed;
+  return null;
+};
 ---
 
 <Layout
@@ -99,10 +108,10 @@ const paragraphParts = (value: string): string[] =>
 
                           {item.note && <p class="text-earth-brown/80 mt-2">{item.note}</p>}
 
-                          {item.ctaUrl && item.ctaLabel && (
+                          {sanitizeFaqHref(item.ctaUrl) && item.ctaLabel && (
                             <p class="mt-3">
                               <a
-                                href={item.ctaUrl}
+                                href={sanitizeFaqHref(item.ctaUrl)!}
                                 class="text-forest-canopy hover:underline font-semibold"
                               >
                                 {item.ctaLabel}
@@ -127,7 +136,7 @@ const paragraphParts = (value: string): string[] =>
             <div class="flex flex-col sm:flex-row gap-4 justify-center">
               <a
                 href={tourLink}
-                class="bg-sunlight-gold hover:bg-orange-600 text-white px-6 py-3 rounded-lg font-semibold transition-colors"
+                class="bg-sunlight-gold hover:bg-amber-500 text-earth-brown px-6 py-3 rounded-lg font-semibold transition-colors"
               >
                 Schedule a Tour
               </a>

@@ -31,6 +31,7 @@ const postLabel = group.count === 1 ? 'post' : 'posts';
 <Layout
   title={`${group.display} — Blog Category`}
   description={`Spicebush Montessori blog posts in the ${group.display} category.`}
+  feedUrl="/blog/rss.xml"
   robots={isIndexable ? 'index' : 'noindex-follow'}
 >
   <Header />

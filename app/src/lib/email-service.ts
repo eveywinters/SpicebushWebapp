@@ -65,6 +65,8 @@ const normalizeProviderKey = (value: string | null | undefined): string => {
   return normalized;
 };
 
+const sanitizeHeaderLine = (value: string): string => value.replace(/[\r\n]+/g, ' ').trim();
+
 const parseRecipients = (to: string | string[]): string[] => {
   const recipients = Array.isArray(to)
     ? to
@@ -264,8 +266,8 @@ class SendGridProvider implements EmailProvider {
 
     const payload: Record<string, unknown> = {
       personalizations,
-      from: { email: sender.email, name: sender.name },
-      subject: message.subject,
+      from: { email: sender.email, name: sanitizeHeaderLine(sender.name) },
+      subject: sanitizeHeaderLine(message.subject),
       content
     };
 
@@ -385,9 +387,9 @@ class UnioneProvider implements EmailProvider {
             html: message.html,
             plaintext: message.text
           },
-          subject: message.subject,
+          subject: sanitizeHeaderLine(message.subject),
           from_email: sender.email,
-          from_name: sender.name,
+          from_name: sanitizeHeaderLine(sender.name),
           recipients: recipients.map((email: string) => ({ email })),
           ...(replyTo && { reply_to: replyTo })
         }
@@ -405,7 +407,10 @@ class UnioneProvider implements EmailProvider {
         signal: controller.signal
       });
 
-      const data = await response.json();
+      const data = (await response.json().catch(() => ({}))) as {
+        message?: unknown;
+        job_id?: string;
+      };
 
       if (!response.ok) {
         return providerError(

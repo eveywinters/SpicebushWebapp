@@ -44,6 +44,8 @@ const initializeContactForm = (): void => {
     return;
   }
 
+  const defaultErrorText = errorMessage.textContent?.trim() || '';
+
   form.addEventListener('submit', async event => {
     event.preventDefault();
 
@@ -53,6 +55,9 @@ const initializeContactForm = (): void => {
 
     successMessage.style.display = 'none';
     errorMessage.style.display = 'none';
+    if (defaultErrorText) {
+      errorMessage.textContent = defaultErrorText;
+    }
 
     try {
       const formData = new FormData(form);
@@ -96,7 +101,17 @@ const initializeContactForm = (): void => {
       setTimeout(() => {
         successMessage.style.display = 'none';
       }, 10000);
-    } catch {
+    } catch (error) {
+      const message = error instanceof Error ? error.message.trim() : '';
+      if (message && !message.startsWith('Form submission failed with status:')) {
+        errorMessage.textContent = message;
+      } else if (defaultErrorText) {
+        errorMessage.textContent = defaultErrorText;
+      }
+      const turnstileApi = (window as TurnstileWindow).turnstile;
+      if (typeof turnstileApi?.reset === 'function') {
+        turnstileApi.reset();
+      }
       errorMessage.style.display = 'block';
       errorMessage.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } finally {

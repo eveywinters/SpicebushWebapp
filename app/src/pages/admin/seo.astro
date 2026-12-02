@@ -190,8 +190,15 @@ const mapSavedMessage = (value: string | null): string | null => {
   if (value === 'ad_spend_added') return 'Added ad spend entry.';
   if (value === 'ad_spend_deleted') return 'Deleted ad spend entry.';
   if (value === 'seo_global') return 'Saved global SEO settings.';
+  const safeDecodePath = (raw: string): string => {
+    try {
+      return decodeURIComponent(raw || '/');
+    } catch {
+      return raw || '/';
+    }
+  };
   if (value.startsWith('seo_gemini_page_')) {
-    const path = decodeURIComponent(value.slice('seo_gemini_page_'.length) || '/');
+    const path = safeDecodePath(value.slice('seo_gemini_page_'.length));
     return `Gemini updated SEO for ${path}.`;
   }
   if (value.startsWith('seo_gemini_all_')) {
@@ -204,7 +211,7 @@ const mapSavedMessage = (value: string | null): string | null => {
     return 'Gemini applied SEO recommendations.';
   }
   if (value.startsWith('seo_page_')) {
-    const path = decodeURIComponent(value.slice('seo_page_'.length) || '/');
+    const path = safeDecodePath(value.slice('seo_page_'.length));
     return `Saved SEO settings for ${path}.`;
   }
   return `Saved setting: ${value}`;

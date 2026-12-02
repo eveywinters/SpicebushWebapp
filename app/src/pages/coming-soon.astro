@@ -616,11 +616,11 @@ const seoMetadata = await resolveSeoMetadata({
     <meta property="og:title" content={seoMetadata.title}>
     <meta property="og:description" content={seoMetadata.description}>
     <meta property="og:image" content={seoMetadata.ogImageUrl}>
-    <meta property="twitter:card" content={seoMetadata.twitterCard}>
-    <meta property="twitter:url" content={seoMetadata.canonicalUrl}>
-    <meta property="twitter:title" content={seoMetadata.title}>
-    <meta property="twitter:description" content={seoMetadata.description}>
-    <meta property="twitter:image" content={seoMetadata.ogImageUrl}>
+    <meta name="twitter:card" content={seoMetadata.twitterCard}>
+    <meta name="twitter:url" content={seoMetadata.canonicalUrl}>
+    <meta name="twitter:title" content={seoMetadata.title}>
+    <meta name="twitter:description" content={seoMetadata.description}>
+    <meta name="twitter:image" content={seoMetadata.ogImageUrl}>
     <FaviconLinks />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

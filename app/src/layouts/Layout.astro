@@ -6,6 +6,7 @@ import ExternalLinkTargetBehavior from '../components/ExternalLinkTargetBehavior
 import FaviconLinks from '../components/FaviconLinks.astro';
 import { CRITICAL_IMAGES, generatePreloadLinks } from '../lib/image-preloader';
 import { getAnalyticsConfig } from '@lib/analytics-config';
+import { db } from '@lib/db';
 import { resolveSeoMetadata } from '@lib/seo-config';
 
 export interface Props {
@@ -67,6 +68,38 @@ const shouldLoadGaScript = analyticsEnabled && gaMeasurementId.length > 0;
 
 // Generate preload links for critical images on homepage
 const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
+
+// Populate Organization JSON-LD from CMS school-info when available, falling back to canonical defaults.
+let schoolInfoData: Record<string, unknown> = {};
+try {
+  const schoolEntry = await db.content.getEntry('school-info', 'general');
+  if (schoolEntry?.data && typeof schoolEntry.data === 'object') {
+    schoolInfoData = schoolEntry.data as Record<string, unknown>;
+  }
+} catch {
+  // Keep defaults if DB is unreachable
+}
+const readSchoolField = (key: string, fallback: string): string => {
+  const value = schoolInfoData[key];
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
+};
+const orgJsonLd = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'EducationalOrganization',
+  name: readSchoolField('name', 'Spicebush Montessori School'),
+  description: 'Inclusive Montessori education for children ages 3-6',
+  url: 'https://spicebushmontessori.org',
+  telephone: readSchoolField('phone', '(484) 202-0712'),
+  email: readSchoolField('email', 'information@spicebushmontessori.org'),
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: readSchoolField('streetAddress', '827 Concord Road'),
+    addressLocality: readSchoolField('city', 'Glen Mills'),
+    addressRegion: readSchoolField('state', 'PA'),
+    postalCode: readSchoolField('zip', '19342'),
+    addressCountry: 'US'
+  }
+}).replace(/</g, '\\u003c');
 ---
 
 <!DOCTYPE html>
@@ -118,25 +151,7 @@ const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;500;600;700;800&family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- Structured Data -->
-    <script type="application/ld+json" is:inline>
-      {
-        "@context": "https://schema.org",
-        "@type": "EducationalOrganization",
-        "name": "Spicebush Montessori School",
-        "description": "Inclusive Montessori education for children ages 3-6",
-        "url": "https://spicebushmontessori.org",
-        "telephone": "(484) 202-0712",
-        "email": "information@spicebushmontessori.org",
-        "address": {
-          "@type": "PostalAddress",
-          "streetAddress": "827 Concord Road",
-          "addressLocality": "Glen Mills",
-          "addressRegion": "PA",
-          "postalCode": "19342",
-          "addressCountry": "US"
-        }
-      }
-    </script>
+    <script type="application/ld+json" is:inline set:html={orgJsonLd} />
 
     {/* Per-page structured data (e.g. blog Article), alongside the org block. Already serialized
         inline-script-safe by `serializeJsonLd` (R1-F29/R2-F24). */}
@@ -165,9 +180,6 @@ const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
       </script>
     )}
     {analyticsEnabled && <script is:inline src="/js/analytics-tracker.js" defer></script>}
-    
-    <!-- Responsive Image Positioning -->
-    <script src="/js/responsive-images.js" defer is:inline></script>
   </head>
   <body class="font-sans text-earth-brown bg-warm-white antialiased">
     <slot />
