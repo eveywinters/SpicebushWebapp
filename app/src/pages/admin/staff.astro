@@ -8,7 +8,9 @@ type StaffEntry = ContentEntry<Record<string, unknown>>;
 type PhotoEntry = ContentEntry<Record<string, unknown>>;
 
 const collection = 'staff';
-const entries = (await db.content.getCollection(collection)) as StaffEntry[];
+const entries = (await db.content.getCollection(collection, {
+  includeDrafts: true
+})) as StaffEntry[];
 const dbPhotoEntries = (await db.content.getCollection('photos', 0)) as PhotoEntry[];
 const filePhotoEntries = await getCollection('photos');
 const sortedEntries = [...entries].sort((a, b) => {
@@ -79,7 +81,7 @@ const editableEntries = sortedEntries.map(entry => {
   return {
     entry,
     data,
-    status: stringFrom(data.status, 'published'),
+    status: stringFrom(entry.status, stringFrom(data.status, 'published')),
     title: stringFrom(data.title, entry.slug),
     name: stringFrom(data.name, stringFrom(data.title, entry.slug)),
     role: stringFrom(data.role, ''),
@@ -160,7 +162,7 @@ const editableEntries = sortedEntries.map(entry => {
           <p class="text-sm text-earth-brown/80">
             Start with name, role, and contact info. Open Advanced Options for everything else.
           </p>
-          <form method="post" action="/api/admin/content" class="space-y-4">
+          <form method="post" action="/api/admin/content" data-add-staff-form class="space-y-4">
             <input type="hidden" name="collection" value={collection} />
             <input type="hidden" name="redirectTo" value="/admin/staff?saved=new" />
 
@@ -215,12 +217,11 @@ const editableEntries = sortedEntries.map(entry => {
               >
               <div class="mt-3 grid gap-3 md:grid-cols-2">
                 <label class="block text-sm font-medium">
-                  URL Slug
+                  URL Slug (auto-generated from name if blank)
                   <input
                     type="text"
                     name="slug"
                     placeholder="jane-doe"
-                    required
                     class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2"
                   />
                 </label>
@@ -623,6 +624,21 @@ const editableEntries = sortedEntries.map(entry => {
           node.classList.add('border-green-200', 'bg-green-50', 'text-green-800');
         }
       };
+
+      const addStaffForm = document.querySelector('[data-add-staff-form]');
+      if (addStaffForm instanceof HTMLFormElement) {
+        addStaffForm.addEventListener('submit', () => {
+          const nameInput = addStaffForm.querySelector('input[name="data.name"]');
+          const slugInput = addStaffForm.querySelector('input[name="slug"]');
+          if (
+            nameInput instanceof HTMLInputElement &&
+            slugInput instanceof HTMLInputElement &&
+            !slugInput.value.trim()
+          ) {
+            slugInput.value = slugify(nameInput.value) || `staff-${Date.now().toString(36)}`;
+          }
+        });
+      }
 
       uploadCards.forEach(card => {
         const form = card.closest('form');

@@ -2,7 +2,7 @@
 import AdminLayout from '@layouts/AdminLayout.astro';
 import { getManagedFaqItems, type FaqListStyle } from '@lib/faq-content';
 
-const faqItems = await getManagedFaqItems();
+const faqItems = await getManagedFaqItems({ includeDrafts: true });
 
 const savedSlug = Astro.url.searchParams.get('saved');
 const errorMessage = Astro.url.searchParams.get('error');
@@ -120,7 +120,7 @@ const defaultSlug = `faq-${Date.now().toString(36)}-${Math.floor(Math.random() *
       <div class="flex items-center justify-between">
         <h2 class="mb-2 text-lg font-semibold">FAQ Manager</h2>
         <a
-          href="/resources"
+          href="/resources/faq"
           target="_blank"
           rel="noopener"
           class="text-sm font-medium text-forest-canopy hover:underline"

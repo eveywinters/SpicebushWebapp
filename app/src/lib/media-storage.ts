@@ -162,7 +162,13 @@ const decodeBlobPath = (rawPath: string): string =>
   rawPath
     .split('/')
     .filter(segment => segment.length > 0)
-    .map(segment => decodeURIComponent(segment))
+    .map(segment => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
     .join('/');
 
 const getBlobPathFromUrl = (url: string, basePath: string): string | null => {
@@ -366,8 +372,19 @@ async function getStorageSettings(): Promise<StorageSettings> {
     });
 
     const maxFileSizeMb = toFiniteNumber(settings.max_file_size, 10);
+    const isProduction =
+      (process.env.NODE_ENV ?? '').trim().toLowerCase() === 'production' ||
+      (process.env.CONTEXT ?? '').trim().toLowerCase() === 'production';
+    const explicitEnvProvider = parseEnvProvider(process.env.MEDIA_STORAGE_PROVIDER);
+    const dbProvider = normalizeProvider(settings.storage_provider, envDefault);
+    // Avoid writing to ephemeral local disk in production unless MEDIA_STORAGE_PROVIDER=local is explicitly set.
+    const resolvedProvider: StorageProviderName =
+      isProduction && dbProvider === 'local' && explicitEnvProvider !== 'local'
+        ? envDefault
+        : dbProvider;
+
     storageSettingsCache = {
-      provider: normalizeProvider(settings.storage_provider, envDefault),
+      provider: resolvedProvider,
       config: {
         maxFileSize: maxFileSizeMb * 1024 * 1024,
         gcs: toConfigRecord(settings.gcs_config),
@@ -425,9 +442,16 @@ const getImageDimensions = async (
 
   try {
     const metadata = await sharp(file.buffer).metadata();
+    const rawWidth = metadata.width ?? null;
+    const rawHeight = metadata.height ?? null;
+    // EXIF orientations 5-8 rotate the image 90/270 degrees, swapping displayed width & height.
+    const swapsAxes =
+      typeof metadata.orientation === 'number' &&
+      metadata.orientation >= 5 &&
+      metadata.orientation <= 8;
     return {
-      width: metadata.width ?? null,
-      height: metadata.height ?? null
+      width: swapsAxes ? rawHeight : rawWidth,
+      height: swapsAxes ? rawWidth : rawHeight
     };
   } catch (error) {
     logServerWarn('Failed to read uploaded image dimensions', {

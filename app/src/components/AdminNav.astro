@@ -100,7 +100,9 @@ const displayName = userEmail.includes('@') ? userEmail.split('@')[0] : userEmai
         </a>
         <a
           href="/admin/blog"
-          aria-current={currentPath === '/admin/blog' ? 'page' : undefined}
+          aria-current={currentPath === '/admin/blog' || currentPath.startsWith('/admin/blog/')
+            ? 'page'
+            : undefined}
           class="admin-nav-link group flex items-center px-3 py-2 text-sm font-medium rounded-lg"
         >
           <Newspaper className="w-5 h-5 mr-3" />

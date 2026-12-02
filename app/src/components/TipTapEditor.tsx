@@ -364,6 +364,8 @@ export default function TipTapEditor({ initialHtml = '', fieldName = 'bodyRaw' }
     content: initialHtml,
     // Astro hydrates this island after SSR; rendering the editor on the server adds nothing.
     immediatelyRender: false,
+    // Re-render on selection/formatting transactions so toolbar active states stay accurate.
+    shouldRerenderOnTransaction: true,
     editorProps: {
       attributes: {
         class: 'blog-editor-surface',
@@ -482,7 +484,13 @@ export default function TipTapEditor({ initialHtml = '', fieldName = 'bodyRaw' }
     [editor]
   );
 
-  if (!editor) return null;
+  if (!editor) {
+    return (
+      <div className="blog-editor">
+        <input type="hidden" name={fieldName} ref={hiddenRef} value={bodyHtml} />
+      </div>
+    );
+  }
 
   return (
     <div className="blog-editor">
@@ -670,6 +678,40 @@ export default function TipTapEditor({ initialHtml = '', fieldName = 'bodyRaw' }
         >
           ▦
         </ToolbarButton>
+        {editor.isActive('table') && (
+          <>
+            <ToolbarButton
+              label="Add table row after"
+              onClick={() => editor.chain().focus().addRowAfter().run()}
+            >
+              +Row
+            </ToolbarButton>
+            <ToolbarButton
+              label="Delete table row"
+              onClick={() => editor.chain().focus().deleteRow().run()}
+            >
+              −Row
+            </ToolbarButton>
+            <ToolbarButton
+              label="Add table column after"
+              onClick={() => editor.chain().focus().addColumnAfter().run()}
+            >
+              +Col
+            </ToolbarButton>
+            <ToolbarButton
+              label="Delete table column"
+              onClick={() => editor.chain().focus().deleteColumn().run()}
+            >
+              −Col
+            </ToolbarButton>
+            <ToolbarButton
+              label="Delete table"
+              onClick={() => editor.chain().focus().deleteTable().run()}
+            >
+              ×Table
+            </ToolbarButton>
+          </>
+        )}
 
         <ToolbarDivider />
 

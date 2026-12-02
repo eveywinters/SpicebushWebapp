@@ -8,7 +8,7 @@ import {
   getTestimonialDisplayRules
 } from '@lib/testimonials-content';
 
-const testimonials = await getManagedTestimonials();
+const testimonials = await getManagedTestimonials({ includeDrafts: true });
 const rules = await getTestimonialDisplayRules();
 
 const savedKey = Astro.url.searchParams.get('saved');
@@ -713,7 +713,6 @@ const categoriesValueFrom = (categories: string[]): string => categories.join(',
                 <div class="border-t border-gray-200 bg-white p-4">
                   <form method="post" action="/api/admin/content" class="space-y-4">
                     <input type="hidden" name="collection" value="testimonials" />
-                    <input type="hidden" name="slug" value={testimonial.slug} />
                     <input
                       type="hidden"
                       name="redirectTo"
@@ -981,8 +980,12 @@ const categoriesValueFrom = (categories: string[]): string => categories.join(',
                             name="status"
                             class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2"
                           >
-                            <option value="published">Published</option>
-                            <option value="draft">Draft</option>
+                            <option value="published" selected={testimonial.status !== 'draft'}>
+                              Published
+                            </option>
+                            <option value="draft" selected={testimonial.status === 'draft'}>
+                              Draft
+                            </option>
                           </select>
                         </label>
                         <label class="block text-sm font-medium">

@@ -256,9 +256,23 @@ const clearFiltersHref = '/admin/contact-submissions';
                           <p class="font-semibold text-earth-brown">
                             {submission.subject || 'No subject'}
                           </p>
-                          <p class="mt-1 whitespace-pre-wrap text-xs text-earth-brown/80">
-                            {truncate(submission.message || '', 220)}
-                          </p>
+                          {(submission.message || '').length > 220 ? (
+                            <details class="mt-1">
+                              <summary class="cursor-pointer whitespace-pre-wrap text-xs text-earth-brown/80">
+                                {truncate(submission.message || '', 220)}{' '}
+                                <span class="font-medium text-forest-canopy underline">
+                                  Read full message
+                                </span>
+                              </summary>
+                              <p class="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-xs text-earth-brown">
+                                {submission.message}
+                              </p>
+                            </details>
+                          ) : (
+                            <p class="mt-1 whitespace-pre-wrap text-xs text-earth-brown/80">
+                              {submission.message || ''}
+                            </p>
+                          )}
                         </td>
                         <td class="border border-gray-200 px-3 py-3 text-xs text-earth-brown/80">
                           {getAttributionSummary(submission)}
@@ -313,9 +327,23 @@ const clearFiltersHref = '/admin/contact-submissions';
                     <p class="mt-2 text-sm font-semibold text-earth-brown">
                       {submission.subject || 'No subject'}
                     </p>
-                    <p class="mt-1 text-sm text-earth-brown/80 whitespace-pre-wrap">
-                      {truncate(submission.message || '', 240)}
-                    </p>
+                    {(submission.message || '').length > 240 ? (
+                      <details class="mt-1">
+                        <summary class="cursor-pointer whitespace-pre-wrap text-sm text-earth-brown/80">
+                          {truncate(submission.message || '', 240)}{' '}
+                          <span class="font-medium text-forest-canopy underline">
+                            Read full message
+                          </span>
+                        </summary>
+                        <p class="mt-2 whitespace-pre-wrap rounded-lg bg-white p-2 text-sm text-earth-brown">
+                          {submission.message}
+                        </p>
+                      </details>
+                    ) : (
+                      <p class="mt-1 text-sm text-earth-brown/80 whitespace-pre-wrap">
+                        {submission.message || ''}
+                      </p>
+                    )}
 
                     <div class="mt-3 text-sm">
                       <p>

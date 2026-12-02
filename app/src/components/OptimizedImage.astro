@@ -192,7 +192,7 @@ const framingDefaults = getPhotoFramingDefaults({
 });
 
 const altText = stringFrom(photoData.altText, resolvedSlug);
-const effectiveAlt = alt || slotAltOverride || altText;
+const effectiveAlt = slotAltOverride || alt || altText;
 const primaryFocalX = clamp(numberFrom(photoData.primaryFocalX, framingDefaults.primaryFocalX), 0, 100);
 const primaryFocalY = clamp(numberFrom(photoData.primaryFocalY, framingDefaults.primaryFocalY), 0, 100);
 const desktopFocalX = clamp(
@@ -352,9 +352,19 @@ const hasCustomSlotFraming = [
   'tabletCropHeight'
 ].some((key) => hasNumericOverride(key));
 
+const hasCustomPhotoCrop =
+  Math.abs(mobileCrop.x - framingDefaults.mobileCropX) > 0.2 ||
+  Math.abs(mobileCrop.y - framingDefaults.mobileCropY) > 0.2 ||
+  Math.abs(mobileCrop.width - framingDefaults.mobileCropWidth) > 0.2 ||
+  Math.abs(mobileCrop.height - framingDefaults.mobileCropHeight) > 0.2 ||
+  Math.abs(tabletCrop.x - framingDefaults.tabletCropX) > 0.2 ||
+  Math.abs(tabletCrop.y - framingDefaults.tabletCropY) > 0.2 ||
+  Math.abs(tabletCrop.width - framingDefaults.tabletCropWidth) > 0.2 ||
+  Math.abs(tabletCrop.height - framingDefaults.tabletCropHeight) > 0.2;
+
 const sourceForRenderer = sourceUrl || `${basePath}/${optimizedFilename}`;
 const canUseServerCropSource = !objectPosition
-  && hasCustomSlotFraming
+  && (hasCustomSlotFraming || hasCustomPhotoCrop)
   && (
     sourceForRenderer.startsWith('/')
     || sourceForRenderer.startsWith('https://spicebushmontessori.org')

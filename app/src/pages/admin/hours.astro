@@ -5,7 +5,9 @@ import { db, type ContentEntry } from '@lib/db';
 type HoursEntry = ContentEntry<Record<string, unknown>>;
 
 const collection = 'hours';
-const entries = (await db.content.getCollection(collection)) as HoursEntry[];
+const entries = (await db.content.getCollection(collection, {
+  includeDrafts: true
+})) as HoursEntry[];
 const savedSlug = Astro.url.searchParams.get('saved');
 const errorMessage = Astro.url.searchParams.get('error');
 
@@ -67,7 +69,7 @@ const editableEntries = sortedEntries.map(entry => {
   const entryClose = stringFrom(data.close_time, stringFrom(data.end_time, ''));
   const entryClosed = boolFrom(data.is_closed) || boolFrom(data.closed);
   const entryOrder = numberFrom(data.order, dayOrderMap.get(entryDay) ?? 99);
-  const entryStatus = stringFrom(data.status, 'published');
+  const entryStatus = stringFrom(entry.status, stringFrom(data.status, 'published'));
 
   return {
     entry,

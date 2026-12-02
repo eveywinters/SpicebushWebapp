@@ -60,6 +60,7 @@ describe('db.content facade', () => {
         id: 'welcome',
         slug: 'welcome',
         collection: 'blog',
+        status: 'published',
         data: {
           title: 'Welcome Override',
           body: 'Hello world'

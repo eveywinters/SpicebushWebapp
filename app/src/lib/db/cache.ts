@@ -7,6 +7,18 @@ interface CacheEntry<T> {
 export class CacheStore {
   private cache = new Map<string, CacheEntry<unknown>>();
 
+  has(key: string): boolean {
+    const entry = this.cache.get(key);
+    if (!entry) return false;
+
+    if (Date.now() > entry.expiry) {
+      this.cache.delete(key);
+      return false;
+    }
+
+    return true;
+  }
+
   get<T>(key: string): T | null {
     const entry = this.cache.get(key);
     if (!entry) return null;
@@ -17,6 +29,18 @@ export class CacheStore {
     }
 
     return entry.data as T;
+  }
+
+  pruneExpired(): number {
+    const now = Date.now();
+    let pruned = 0;
+    for (const [key, entry] of this.cache.entries()) {
+      if (now > entry.expiry) {
+        this.cache.delete(key);
+        pruned += 1;
+      }
+    }
+    return pruned;
   }
 
   set<T>(key: string, data: T, ttlMs: number): void {

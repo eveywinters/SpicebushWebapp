@@ -18,43 +18,46 @@ export const GET: APIRoute = async context => {
       });
     }
 
-    // Get storage stats
-    const uploadDir = './public/uploads';
-    let totalSize = 0;
-    let fileCount = 0;
-
-    try {
-      const files = await fs.readdir(uploadDir);
-
-      for (const file of files) {
-        const filePath = path.join(uploadDir, file);
-        const stats = await fs.stat(filePath);
-
-        if (stats.isFile()) {
-          totalSize += stats.size;
-          fileCount++;
-        }
-      }
-    } catch (error) {
-      logServerWarn('Failed to read upload directory for storage stats', {
-        route: '/api/storage/stats',
-        error
-      });
-    }
-
-    // Also get database stats
-    const countRow = await queryFirst<{ count: number }>(
+    // Aggregate stats from the media table (works for both Netlify Blobs and local storage).
+    const dbStats = await queryFirst<{ count: number; total_size: string | number }>(
       `
-        SELECT COUNT(*)::int AS count
+        SELECT
+          COUNT(*)::int AS count,
+          COALESCE(SUM(size), 0)::bigint AS total_size
         FROM media
       `
     );
+
+    const dbCount = dbStats?.count || 0;
+    let totalSize = Number(dbStats?.total_size ?? 0);
+    let fileCount = dbCount;
+
+    if (dbCount === 0) {
+      // Fallback to local uploads directory in local dev if media table is empty.
+      const uploadDir = './public/uploads';
+      try {
+        const files = await fs.readdir(uploadDir);
+        for (const file of files) {
+          const filePath = path.join(uploadDir, file);
+          const stats = await fs.stat(filePath);
+          if (stats.isFile()) {
+            totalSize += stats.size;
+            fileCount++;
+          }
+        }
+      } catch (error) {
+        logServerWarn('Failed to read upload directory for storage stats', {
+          route: '/api/storage/stats',
+          error
+        });
+      }
+    }
 
     return new Response(
       JSON.stringify({
         totalSize,
         fileCount,
-        dbCount: countRow?.count || 0
+        dbCount
       }),
       {
         status: 200,

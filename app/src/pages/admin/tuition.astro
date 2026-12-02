@@ -48,7 +48,9 @@ type ProgramModel = {
 };
 
 const collection = 'tuition';
-const entries = (await db.content.getCollection(collection)) as TuitionEntry[];
+const entries = (await db.content.getCollection(collection, {
+  includeDrafts: true
+})) as TuitionEntry[];
 
 const savedSlug = Astro.url.searchParams.get('saved');
 const errorMessage = Astro.url.searchParams.get('error');
@@ -290,7 +292,7 @@ const totalRates =
       <div class="flex items-center justify-between">
         <h2 class="mb-2 text-lg font-semibold">Program-Centric Tuition Manager</h2>
         <a
-          href="/admissions"
+          href="/admissions/tuition-calculator"
           target="_blank"
           rel="noopener"
           class="text-sm font-medium text-forest-canopy hover:underline"

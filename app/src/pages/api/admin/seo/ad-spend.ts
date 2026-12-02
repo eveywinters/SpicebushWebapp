@@ -38,7 +38,8 @@ const parseCsvEntries = (csvText: string, createdBy: string | null) => {
     const spendDate = asString(row.spend_date) || asString(row.date) || asString(row.spendDate);
     const channel = asString(row.channel) || asString(row.platform);
     const campaign = asString(row.campaign) || asString(row.campaign_name);
-    const amount = asAmount(row.amount) || asAmount(row.spend);
+    const parsedAmount = asAmount(row.amount);
+    const amount = Number.isFinite(parsedAmount) ? parsedAmount : asAmount(row.spend);
     const currency = asString(row.currency) || 'USD';
     const notes = asString(row.notes);
 
