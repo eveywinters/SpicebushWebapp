@@ -1,5 +1,6 @@
 import type { APIRoute } from 'astro';
 import { checkAdminAuth } from '@lib/admin-auth-check';
+import { db } from '@lib/db';
 import { query, queryFirst } from '@lib/db/client';
 
 const ALLOWED_COLLECTIONS = new Set([
@@ -191,6 +192,7 @@ export const POST: APIRoute = async ({ request, url, locals }) => {
       ]
     );
 
+    db.cache.invalidateCollection(collection);
     return jsonResponse({ success: true, collection, slug });
   } catch {
     return jsonResponse({ error: 'Failed to save entry' }, 500);
@@ -228,6 +230,7 @@ export const DELETE: APIRoute = async ({ request, url, locals }) => {
       [collection, slug]
     );
 
+    db.cache.invalidateCollection(collection);
     return jsonResponse({ success: true });
   } catch {
     return jsonResponse({ error: 'Failed to delete entry' }, 500);

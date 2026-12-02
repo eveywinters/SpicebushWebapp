@@ -136,16 +136,16 @@ const shellClass = (() => {
 })();
 
 const primaryLabel = showCampPage ? 'View Camp Weeks' : 'View Camp Updates';
-const stateBadge = showCampPage
-  ? 'Camp Is Live'
-  : campMode.prepMode
-    ? 'Admin Preview Mode'
+const stateBadge = campMode.prepMode
+  ? 'Admin Preview Mode'
+  : showCampPage
+    ? 'Camp Is Live'
     : 'Camp Coming Soon';
 const analyticsLabel = `${placement}-${showCampPage ? 'active' : 'inactive'}`;
-const badgeClass = showCampPage
-  ? 'border-green-200 bg-green-50 text-green-800'
-  : campMode.prepMode
-    ? 'border-purple-200 bg-purple-50 text-purple-800'
+const badgeClass = campMode.prepMode
+  ? 'border-purple-200 bg-purple-50 text-purple-800'
+  : showCampPage
+    ? 'border-green-200 bg-green-50 text-green-800'
     : 'border-amber-200 bg-amber-50 text-amber-800';
 ---
 

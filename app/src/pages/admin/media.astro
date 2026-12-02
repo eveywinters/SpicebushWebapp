@@ -355,7 +355,7 @@ const serializedEditorState = JSON.stringify({
               id="media-upload-file"
               type="file"
               name="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
               required
               class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
             />
@@ -919,7 +919,9 @@ const serializedEditorState = JSON.stringify({
               previewImage.src = workingEntry.fallbackPreviewUrl;
             };
 
-            titleInput.value = workingEntry.title;
+            if (document.activeElement !== titleInput) {
+              titleInput.value = workingEntry.title;
+            }
             sourceUrlInput.value = workingEntry.sourceUrl || '';
             altTextInput.value = workingEntry.altText;
             primaryUseInput.value = workingEntry.primaryUse;
@@ -1020,6 +1022,10 @@ const serializedEditorState = JSON.stringify({
           });
 
           titleInput.addEventListener('input', () => {
+            if (!workingEntry) return;
+            workingEntry.title = titleInput.value;
+          });
+          titleInput.addEventListener('blur', () => {
             if (!workingEntry) return;
             workingEntry.title = titleInput.value.trim() || workingEntry.slug;
             render();
@@ -1269,7 +1275,15 @@ const serializedEditorState = JSON.stringify({
         }
 
         .media-crop-box[data-active='true'] {
+          z-index: 10;
+          pointer-events: auto;
           box-shadow: 0 0 0 2px rgb(255 255 255 / 0.8);
+        }
+
+        .media-crop-box[data-active='false'] {
+          z-index: 5;
+          pointer-events: none;
+          opacity: 0.55;
         }
 
         .media-crop-handle {

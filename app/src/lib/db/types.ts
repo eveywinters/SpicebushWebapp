@@ -302,6 +302,7 @@ export interface ContentEntry<T = Record<string, unknown>> {
   id: string;
   slug: string;
   collection: string;
+  status?: string;
   data: T & { title?: string };
   body?: string;
   /**

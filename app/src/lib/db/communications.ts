@@ -122,7 +122,7 @@ export async function getCommunicationStats(): Promise<CommunicationStatsSummary
       openRates.length > 0
         ? Math.round((openRates.reduce((sum, rate) => sum + rate, 0) / openRates.length) * 100) /
           100
-        : 89;
+        : 0;
 
     const familiesReachedEstimate = rows.reduce((total, row) => {
       if (typeof row.recipient_count === 'number' && row.recipient_count > 0) {
@@ -133,10 +133,8 @@ export async function getCommunicationStats(): Promise<CommunicationStatsSummary
       return total + recipients;
     }, 0);
 
-    const families_reached = familiesReachedEstimate || 47;
-
     return {
-      families_reached,
+      families_reached: familiesReachedEstimate,
       messages_sent: messagesSent,
       avg_open_rate: avgOpenRate,
       active_campaigns: activeCampaigns
@@ -144,10 +142,10 @@ export async function getCommunicationStats(): Promise<CommunicationStatsSummary
   } catch (error) {
     logError('db.communications', error, { action: 'getCommunicationStats' });
     return {
-      families_reached: 47,
-      messages_sent: 12,
-      avg_open_rate: 89,
-      active_campaigns: 3
+      families_reached: 0,
+      messages_sent: 0,
+      avg_open_rate: 0,
+      active_campaigns: 0
     };
   }
 }

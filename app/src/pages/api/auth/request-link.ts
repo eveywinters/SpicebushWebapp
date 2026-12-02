@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import { requestAdminMagicLink } from '@lib/auth/admin-session';
 import { isAllowedAdminLoginEmail } from '@lib/admin-config';
 import { isAuth0Provider } from '@lib/auth/provider';
+import { resolveRequestIp } from '@lib/form-security';
 import { logServerError } from '@lib/server-logger';
 import { safeRedirectPathOr } from '@lib/safe-redirect';
 
@@ -22,16 +23,8 @@ const appendPathParam = (path: string, key: string, value: string): string => {
   return `${url.pathname}${url.search}`;
 };
 
-const getRequestIp = (request: Request, locals: Record<string, unknown>): string | null => {
-  const netlify = locals.netlify as { context?: { ip?: string } } | undefined;
-  if (netlify?.context?.ip) {
-    return netlify.context.ip;
-  }
-
-  const forwarded = request.headers.get('x-forwarded-for');
-  if (!forwarded) return null;
-  return forwarded.split(',')[0]?.trim() || null;
-};
+const getRequestIp = (request: Request, locals: Record<string, unknown>): string | null =>
+  resolveRequestIp(request, locals);
 
 const toJsonResponse = (status: number, payload: Record<string, unknown>) =>
   new Response(JSON.stringify(payload), {
@@ -98,7 +91,7 @@ const handleRequest: APIRoute = async context => {
       }
 
       return toJsonResponse(403, {
-        error: 'Please use a @spicebushmontessori.org or @eveywinters.com email address.'
+        error: 'Please use an authorized administrator email address.'
       });
     }
 

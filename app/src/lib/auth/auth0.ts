@@ -30,17 +30,17 @@ const normalizeInternalPath = (value: string | null | undefined): string =>
   safeRedirectPathOr(value?.trim(), DEFAULT_AFTER_LOGIN_PATH);
 
 const getSiteOrigin = (requestUrl?: string): string => {
+  const configured = process.env.PUBLIC_SITE_URL || process.env.URL;
+  if (configured && (configured.startsWith('https://') || configured.startsWith('http://'))) {
+    return configured.replace(/\/$/, '');
+  }
+
   if (requestUrl) {
     try {
       return new URL(requestUrl).origin;
     } catch {
-      // Fall through to environment values.
+      // Fall through to default production origin.
     }
-  }
-
-  const configured = process.env.PUBLIC_SITE_URL || process.env.URL;
-  if (configured) {
-    return configured.replace(/\/$/, '');
   }
 
   return 'https://spicebushmontessori.org';
@@ -170,7 +170,7 @@ export const exchangeAuth0CodeForEmail = async (params: {
     return null;
   }
 
-  if (payload.email_verified === false) {
+  if (payload.email_verified !== true) {
     return null;
   }
 

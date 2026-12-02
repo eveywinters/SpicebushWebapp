@@ -12,6 +12,7 @@ import {
 } from '@lib/seo-config';
 import { logServerError } from '@lib/server-logger';
 import { safeRedirectPath } from '@lib/safe-redirect';
+import { stripHtmlToText } from '@lib/html-text';
 
 type GeminiResponsePayload = {
   candidates?: Array<{
@@ -203,19 +204,6 @@ const extractFirstMatch = (html: string, regex: RegExp): string => {
   return match[1].trim();
 };
 
-const stripTags = (html: string): string =>
-  html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\s+/g, ' ')
-    .trim();
-
 const extractPageSignals = (html: string): PageSignals => {
   const title = extractFirstMatch(html, /<title[^>]*>([\s\S]*?)<\/title>/i);
   const metaDescription = extractFirstMatch(
@@ -223,17 +211,19 @@ const extractPageSignals = (html: string): PageSignals => {
     /<meta[^>]+name=["']description["'][^>]+content=["']([\s\S]*?)["'][^>]*>/i
   );
 
-  const headingMatches = Array.from(html.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi));
+  // Extract <main> (or <body>) before truncating so large <head>/nav markup does not crowd out page copy.
+  const mainMatch = extractFirstMatch(html, /<main[^>]*>([\s\S]*?)<\/main>/i);
+  const bodyMatch = extractFirstMatch(html, /<body[^>]*>([\s\S]*?)<\/body>/i);
+  const textSource = limitLength(mainMatch || bodyMatch || html, MAX_HTML_ANALYSIS_CHARS);
+
+  const headingMatches = Array.from(textSource.matchAll(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/gi));
   const headings = headingMatches
-    .map(match => stripTags(match[1] ?? ''))
+    .map(match => stripHtmlToText(match[1] ?? ''))
     .filter(Boolean)
     .slice(0, 8)
     .map(heading => limitLength(heading, 140));
 
-  const mainMatch = extractFirstMatch(html, /<main[^>]*>([\s\S]*?)<\/main>/i);
-  const bodyMatch = extractFirstMatch(html, /<body[^>]*>([\s\S]*?)<\/body>/i);
-  const textSource = mainMatch || bodyMatch || html;
-  const textSnippet = limitLength(stripTags(textSource), MAX_TEXT_SNIPPET_CHARS);
+  const textSnippet = limitLength(stripHtmlToText(textSource), MAX_TEXT_SNIPPET_CHARS);
 
   return {
     title: limitLength(title, 180),
@@ -269,8 +259,7 @@ const fetchPageSignals = async (pagePath: string, requestUrl: URL): Promise<Page
     }
 
     const html = await response.text();
-    const limitedHtml = limitLength(html, MAX_HTML_ANALYSIS_CHARS);
-    return extractPageSignals(limitedHtml);
+    return extractPageSignals(html);
   } finally {
     clearTimeout(timeoutId);
   }

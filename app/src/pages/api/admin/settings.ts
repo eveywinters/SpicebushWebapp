@@ -25,7 +25,7 @@ const parseValue = (raw: unknown): unknown => {
   try {
     return JSON.parse(trimmed);
   } catch {
-    return raw;
+    return trimmed;
   }
 };
 
@@ -107,16 +107,24 @@ export const POST: APIRoute = async ({ request, locals }) => {
     }
   }
 
+  const fail = (message: string, status: number, errorCode: string): Response => {
+    if (redirectTo) {
+      const target = `${redirectTo}${redirectTo.includes('?') ? '&' : '?'}error=${encodeURIComponent(errorCode)}`;
+      return new Response(null, { status: 303, headers: { Location: target } });
+    }
+    return jsonResponse({ error: message }, status);
+  };
+
   const keys = Object.keys(updates);
   if (keys.length === 0) {
-    return jsonResponse({ error: 'No settings provided' }, 400);
+    return fail('No settings provided', 400, 'no_settings_provided');
   }
 
   try {
     for (const key of keys) {
       const normalizedKey = key.trim();
       if (!/^[a-zA-Z0-9_]+$/.test(normalizedKey)) {
-        return jsonResponse({ error: `Invalid setting key: ${normalizedKey}` }, 400);
+        return fail(`Invalid setting key: ${normalizedKey}`, 400, 'invalid_setting_key');
       }
 
       await query(
@@ -143,6 +151,6 @@ export const POST: APIRoute = async ({ request, locals }) => {
 
     return jsonResponse({ success: true, updated: keys });
   } catch {
-    return jsonResponse({ error: 'Failed to update settings' }, 500);
+    return fail('Failed to update settings', 500, 'save_failed');
   }
 };

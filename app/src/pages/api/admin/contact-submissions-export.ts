@@ -4,8 +4,8 @@ import { db } from '@lib/db';
 
 /** Escape a value for CSV: neutralize formula-injection prefixes, then RFC 4180 quote. */
 const csvEscape = (value: string): string => {
-  // Prefix formula-trigger characters to prevent spreadsheet formula injection (CWE-1236)
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  // Prefix formula-trigger characters (even after leading whitespace) to prevent spreadsheet formula injection (CWE-1236)
+  const safe = /^\s*[=+\-@|\t\r]/.test(value) ? `'${value}` : value;
   if (/[",\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }

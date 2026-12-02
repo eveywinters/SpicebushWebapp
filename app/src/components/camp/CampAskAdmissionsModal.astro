@@ -171,6 +171,27 @@ const { turnstileSiteKey } = Astro.props as Props;
 
     let activeWeekTitle = '';
     let activeWeekSlug = '';
+    let lastFocusedElement = null;
+    const modalPanel = modal.querySelector('.camp-modal-panel');
+
+    const getFocusableElements = () => {
+      if (!(modalPanel instanceof HTMLElement)) return [];
+      return Array.from(
+        modalPanel.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter(el => el instanceof HTMLElement && el.offsetParent !== null);
+    };
+
+    const resetTurnstile = () => {
+      if (typeof window.turnstile?.reset === 'function') {
+        try {
+          window.turnstile.reset();
+        } catch {
+          // Ignore widget reset errors if Turnstile has not finished mounting.
+        }
+      }
+    };
 
     const setStatus = (message, kind = 'info') => {
       status.textContent = message;
@@ -187,10 +208,13 @@ const { turnstileSiteKey } = Astro.props as Props;
     };
 
     const openModal = (weekTitle, weekSlug) => {
+      lastFocusedElement =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
       activeWeekTitle = weekTitle || 'this camp week';
       activeWeekSlug = weekSlug || '';
 
       form.reset();
+      resetTurnstile();
       subjectInput.value = `Camp Question: ${activeWeekTitle}`;
       weekLabel.textContent = activeWeekTitle;
       questionField.placeholder = `What would you like to ask about ${activeWeekTitle}?`;
@@ -207,6 +231,10 @@ const { turnstileSiteKey } = Astro.props as Props;
     const closeModal = () => {
       modal.setAttribute('aria-hidden', 'true');
       document.body.classList.remove('overflow-hidden');
+      if (lastFocusedElement && lastFocusedElement.isConnected) {
+        lastFocusedElement.focus();
+      }
+      lastFocusedElement = null;
     };
 
     closeButtons.forEach(button => {
@@ -221,8 +249,26 @@ const { turnstileSiteKey } = Astro.props as Props;
     });
 
     document.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && modal.getAttribute('aria-hidden') === 'false') {
+      if (modal.getAttribute('aria-hidden') !== 'false') return;
+
+      if (event.key === 'Escape') {
         closeModal();
+        return;
+      }
+
+      if (event.key === 'Tab') {
+        const focusable = getFocusableElements();
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     });
 
@@ -280,9 +326,7 @@ const { turnstileSiteKey } = Astro.props as Props;
         if (submissionStartedAt instanceof HTMLInputElement) {
           submissionStartedAt.value = Date.now().toString();
         }
-        if (typeof window.turnstile?.reset === 'function') {
-          window.turnstile.reset();
-        }
+        resetTurnstile();
         setTimeout(() => {
           closeModal();
         }, 1100);
@@ -290,6 +334,7 @@ const { turnstileSiteKey } = Astro.props as Props;
         const messageText =
           error instanceof Error ? error.message : 'Unable to send your question right now.';
         setStatus(messageText, 'error');
+        resetTurnstile();
       } finally {
         submitButton.disabled = false;
         submitButton.textContent = 'Send Question';

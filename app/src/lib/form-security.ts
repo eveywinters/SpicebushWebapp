@@ -12,6 +12,11 @@ export const resolveRequestIp = (
     return netlify.context.ip.trim();
   }
 
+  const netlifyClientIp = request.headers.get('x-nf-client-connection-ip')?.trim();
+  if (netlifyClientIp) {
+    return netlifyClientIp;
+  }
+
   const forwarded = request.headers.get('x-forwarded-for');
   if (!forwarded) return null;
   const first = forwarded.split(',')[0]?.trim();
@@ -54,19 +59,23 @@ export const isSubmissionTooFast = (
 
 type TurnstileResponse = {
   success?: boolean;
+  hostname?: unknown;
   'error-codes'?: unknown;
 };
 
 export const verifyTurnstileToken = async (input: {
   token: string;
   remoteIp?: string | null;
+  expectedHostname?: string | null;
 }): Promise<{ success: boolean; reason?: string }> => {
   const token = asString(input.token);
   if (!token) return { success: false, reason: 'missing_token' };
 
   const secret = asString(process.env.TURNSTILE_SECRET_KEY);
   if (!secret) {
-    if (process.env.NODE_ENV !== 'production') {
+    const isProductionRuntime =
+      process.env.NODE_ENV === 'production' || process.env.CONTEXT === 'production';
+    if (!isProductionRuntime) {
       return { success: true, reason: 'bypassed_without_secret_non_production' };
     }
     return { success: false, reason: 'missing_secret' };
@@ -92,6 +101,17 @@ export const verifyTurnstileToken = async (input: {
 
     const payload = (await response.json().catch(() => ({}))) as TurnstileResponse;
     if (payload.success === true) {
+      const expectedHost = asString(input.expectedHostname).toLowerCase();
+      const verifiedHost = asString(payload.hostname).toLowerCase();
+      if (
+        expectedHost &&
+        verifiedHost &&
+        expectedHost !== 'localhost' &&
+        expectedHost !== '127.0.0.1' &&
+        verifiedHost !== expectedHost
+      ) {
+        return { success: false, reason: 'hostname_mismatch' };
+      }
       return { success: true };
     }
 

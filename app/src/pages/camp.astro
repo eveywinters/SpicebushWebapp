@@ -29,8 +29,14 @@ interface WeekAction {
   external: boolean;
 }
 
+const locals = Astro.locals as Record<string, unknown>;
+const isAdmin = locals.isAdmin === true;
+
 const settings = await db.content.getAllSettings();
-const campData = await db.camp.getCampAdminData();
+const campAdminData = isAdmin ? await db.camp.getCampAdminData() : null;
+const publicWeeksLoaded = isAdmin ? [] : await db.camp.getPublishedCampWeeks();
+const campAvailable = isAdmin ? Boolean(campAdminData?.available) : true;
+const campErrorMessage = isAdmin ? (campAdminData?.errorMessage ?? null) : null;
 const turnstileSiteKey = getTurnstileSiteKey();
 
 const asString = (value: unknown, fallback = ''): string => {
@@ -40,12 +46,13 @@ const asString = (value: unknown, fallback = ''): string => {
 };
 
 const formatDateWithYear = (value: string): string => {
-  const parsed = Date.parse(`${value}T00:00:00`);
+  const parsed = Date.parse(`${value}T12:00:00Z`);
   if (!Number.isFinite(parsed)) return value;
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
-    year: 'numeric'
+    year: 'numeric',
+    timeZone: 'UTC'
   }).format(new Date(parsed));
 };
 
@@ -57,7 +64,8 @@ const formatDateTime = (value: string): string => {
     day: 'numeric',
     year: 'numeric',
     hour: 'numeric',
-    minute: '2-digit'
+    minute: '2-digit',
+    timeZone: 'America/New_York'
   }).format(new Date(parsed));
 };
 
@@ -106,6 +114,16 @@ const sanitizeExternalUrl = (value: string | null | undefined): string | null =>
 const getWeekAction = (week: CampWeekView): WeekAction => {
   const enrollmentUrl = sanitizeExternalUrl(week.enrollmentUrl);
   const waitlistUrl = sanitizeExternalUrl(week.waitlistUrl);
+
+  if (week.status === 'closed') {
+    return {
+      href: '/contact',
+      label: 'Contact Admissions',
+      eventName: 'camp_contact_click',
+      eventLabel: week.slug,
+      external: false
+    };
+  }
 
   if ((week.status === 'open' || week.status === 'limited') && enrollmentUrl) {
     return {
@@ -192,15 +210,14 @@ const extractLead = (text: string): string => {
   return lines.find(line => !line.startsWith('-') && !line.endsWith(':')) ?? '';
 };
 
-const locals = Astro.locals as Record<string, unknown>;
-const isAdmin = locals.isAdmin === true;
 const showPrepBanner = isAdmin && locals.campModePrep === true;
 const campModeReason =
   typeof locals.campModeReason === 'string' && locals.campModeReason.length > 0
     ? locals.campModeReason
     : 'unknown';
 
-const allWeeks = [...campData.weeks].sort((a, b) => {
+const rawWeeks = isAdmin ? (campAdminData?.weeks ?? []) : publicWeeksLoaded;
+const allWeeks = [...rawWeeks].sort((a, b) => {
   if (a.startDate === b.startDate) return a.displayOrder - b.displayOrder;
   return a.startDate.localeCompare(b.startDate);
 });
@@ -209,7 +226,9 @@ const visibleWeeks = isAdmin ? allWeeks : publicWeeks;
 
 const seasonLabel = asString(
   settings.camp_current_season_label,
-  campData.seasons.find(season => season.isActive)?.name ?? 'Summer Camp'
+  campAdminData?.seasons.find(season => season.isActive)?.name ??
+    visibleWeeks[0]?.seasonName ??
+    'Summer Camp'
 );
 
 const openCount = visibleWeeks.filter(week => week.status === 'open').length;
@@ -250,8 +269,11 @@ const priceSummary = summarizeValues(
   'Pricing varies by week'
 );
 
-const contactEmail = asString(settings.main_email, 'information@spicebushmontessori.org');
-const contactPhone = asString(settings.main_phone, '(484) 202-0712');
+const contactEmail = asString(
+  settings.school_email ?? settings.main_email,
+  'information@spicebushmontessori.org'
+);
+const contactPhone = asString(settings.school_phone ?? settings.main_phone, '(484) 202-0712');
 const contactPhoneHref = `tel:${contactPhone.replace(/[^+\d]/g, '')}`;
 
 const nextAvailableWeek =
@@ -637,10 +659,12 @@ const campFamilyNotes: Array<{
     <section data-camp-animate class="camp-reveal py-8">
       <div class="container mx-auto px-4">
         {
-          !campData.available && (
+          !campAvailable && (
             <div class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              {campData.errorMessage ??
-                'Camp data is not available yet. Apply the latest migration to enable camp management.'}
+              {isAdmin
+                ? (campErrorMessage ??
+                  'Camp data is not available yet. Apply the latest migration to enable camp management.')
+                : 'Summer camp schedules are temporarily unavailable. Please contact our admissions office for current session availability.'}
             </div>
           )
         }
@@ -1059,7 +1083,7 @@ const campFamilyNotes: Array<{
 
   {
     primaryAction && (
-      <div class="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 p-3 backdrop-blur md:hidden">
+      <div class="fixed inset-x-0 bottom-[4.25rem] z-40 border-t border-gray-200 bg-white/95 p-3 backdrop-blur md:hidden">
         <a
           href={primaryAction.href}
           target={primaryAction.external ? '_blank' : undefined}

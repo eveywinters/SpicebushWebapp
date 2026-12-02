@@ -447,7 +447,7 @@ export const normalizeFaqEntry = (entry: ContentEntry<Record<string, unknown>>):
     note: stringFrom(data.note, ''),
     ctaLabel: stringFrom(data.cta_label, ctaUrl ? 'Learn more' : ''),
     ctaUrl,
-    status: stringFrom(data.status, 'published')
+    status: stringFrom(entry.status, stringFrom(data.status, 'published'))
   };
 };
 
@@ -545,17 +545,29 @@ export const ensureFaqSeeded = async (): Promise<void> => {
   seedPromise = null;
 };
 
-export const getManagedFaqItems = async (): Promise<FaqItem[]> => {
+export const getManagedFaqItems = async (options?: {
+  includeDrafts?: boolean;
+}): Promise<FaqItem[]> => {
   await ensureFaqSeeded();
 
   try {
-    const entries = (await db.content.getCollection('faq')) as ContentEntry<
-      Record<string, unknown>
-    >[];
+    const entries = (await db.content.getCollection(
+      'faq',
+      options?.includeDrafts ? { includeDrafts: true } : undefined
+    )) as ContentEntry<Record<string, unknown>>[];
     const normalized = sortFaqItems(entries.map(normalizeFaqEntry));
 
-    if (normalized.length > 0) {
+    if (normalized.length > 0 || options?.includeDrafts) {
       return normalized;
+    }
+
+    // Check if the table genuinely has FAQ rows (e.g. all currently drafts); if so, do not
+    // resurrect hardcoded defaults on the public page.
+    const countRow = await queryFirst<{ count: string | number }>(
+      `SELECT COUNT(*)::int AS count FROM content WHERE type = 'faq'`
+    );
+    if (Number.parseInt(String(countRow?.count ?? '0'), 10) > 0) {
+      return [];
     }
   } catch (error) {
     logError('faq.content', error, { action: 'getManagedFaqItems' });

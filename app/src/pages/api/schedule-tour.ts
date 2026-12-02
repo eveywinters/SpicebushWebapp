@@ -26,12 +26,12 @@ const toJson = (payload: Record<string, unknown>, status = 200) =>
 export const POST: APIRoute = async ({ request, locals }) => {
   try {
     const data = await request.json();
-    const parentName = parseString(data?.parentName);
-    const email = parseString(data?.email);
-    const phone = parseString(data?.phone);
-    const childAge = parseString(data?.childAge);
-    const preferredTimes = parseString(data?.preferredTimes);
-    const questions = parseString(data?.questions);
+    const parentName = parseString(data?.parentName).slice(0, 200);
+    const email = parseString(data?.email).slice(0, 254);
+    const phone = parseString(data?.phone).slice(0, 50);
+    const childAge = parseString(data?.childAge).slice(0, 100);
+    const preferredTimes = parseString(data?.preferredTimes).slice(0, 500);
+    const questions = parseString(data?.questions).slice(0, 5000);
     const honeypot = parseString(data?.botField);
     const submissionStartedAt = parseString(data?.submissionStartedAt);
     const turnstileToken =
@@ -52,9 +52,18 @@ export const POST: APIRoute = async ({ request, locals }) => {
       return toJson({ error: 'Invalid email address' }, 400);
     }
 
+    const expectedHostname = (() => {
+      try {
+        return new URL(request.url).hostname;
+      } catch {
+        return null;
+      }
+    })();
+
     const turnstileResult = await verifyTurnstileToken({
       token: turnstileToken,
-      remoteIp: requestIp
+      remoteIp: requestIp,
+      expectedHostname
     });
     if (!turnstileResult.success) {
       logServerWarn('Turnstile verification failed for tour request', {

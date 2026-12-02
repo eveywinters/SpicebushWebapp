@@ -7,14 +7,31 @@ const EVENT_NAME_PATTERN = /^[a-z0-9][a-z0-9:_-]{1,79}$/i;
 // In-memory IP-based rate limiter (resets on cold start — acceptable for serverless)
 const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
 const RATE_LIMIT_MAX = 100; // max events per IP per window
+const RATE_LIMIT_MAX_ENTRIES = 5_000;
 
 const rateLimitMap = new Map<string, { count: number; windowStart: number }>();
+
+const pruneRateLimitMap = (now: number) => {
+  for (const [key, entry] of rateLimitMap.entries()) {
+    if (now - entry.windowStart >= RATE_LIMIT_WINDOW_MS) {
+      rateLimitMap.delete(key);
+    }
+  }
+  while (rateLimitMap.size >= RATE_LIMIT_MAX_ENTRIES) {
+    const oldestKey = rateLimitMap.keys().next().value;
+    if (oldestKey === undefined) break;
+    rateLimitMap.delete(oldestKey);
+  }
+};
 
 const isRateLimited = (ip: string): boolean => {
   const now = Date.now();
   const entry = rateLimitMap.get(ip);
 
   if (!entry || now - entry.windowStart >= RATE_LIMIT_WINDOW_MS) {
+    if (rateLimitMap.size >= RATE_LIMIT_MAX_ENTRIES) {
+      pruneRateLimitMap(now);
+    }
     rateLimitMap.set(ip, { count: 1, windowStart: now });
     return false;
   }
@@ -46,6 +63,20 @@ const asOptionalNumber = (value: unknown): number | null => {
 };
 
 export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
+  const originHeader = request.headers.get('origin');
+  if (originHeader) {
+    try {
+      if (originHeader !== new URL(request.url).origin) {
+        return new Response(JSON.stringify({ error: 'Cross-origin analytics rejected' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+    } catch {
+      // Ignore malformed request URL in test harnesses.
+    }
+  }
+
   const requestIp =
     resolveRequestIp(request, locals as Record<string, unknown>) || clientAddress || 'unknown';
 
@@ -82,7 +113,7 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
     });
   }
 
-  const ipAddress = requestIp !== 'unknown' ? requestIp : null;
+  // Use IP only for in-memory rate limiting above; do not persist raw visitor IPs on analytics rows.
   const userAgent = asString(request.headers.get('user-agent'));
 
   await recordAnalyticsEvent({
@@ -95,7 +126,7 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
     clientId: asString(payload.clientId),
     eventValue: asOptionalNumber(payload.eventValue),
     properties: asRecord(payload.properties),
-    ipAddress,
+    ipAddress: null,
     userAgent
   });
 

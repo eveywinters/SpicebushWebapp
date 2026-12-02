@@ -32,6 +32,21 @@ const severityLabel: Record<AnnouncementSeverity, string> = {
   urgent: 'Urgent Update',
   closure: 'Closure Notice'
 };
+
+const safeCtaUrl = (() => {
+  const raw = announcement?.ctaUrl?.trim() ?? '';
+  if (!raw) return '';
+  if (
+    raw.startsWith('https://') ||
+    raw.startsWith('http://') ||
+    raw.startsWith('mailto:') ||
+    raw.startsWith('tel:') ||
+    (raw.startsWith('/') && !raw.startsWith('//'))
+  ) {
+    return raw;
+  }
+  return '';
+})();
 ---
 
 {
@@ -58,13 +73,15 @@ const severityLabel: Record<AnnouncementSeverity, string> = {
             )}
           </span>
           <div>
-            <p class="font-semibold">{severityLabel[announcement.severity]}</p>
+            <p class="font-semibold">
+              {announcement.title || severityLabel[announcement.severity]}
+            </p>
             <p>{announcement.message}</p>
           </div>
         </div>
-        {announcement.ctaLabel && announcement.ctaUrl && (
+        {announcement.ctaLabel && safeCtaUrl && (
           <a
-            href={announcement.ctaUrl}
+            href={safeCtaUrl}
             class="inline-flex min-h-[40px] items-center justify-center rounded-md border border-current/30 px-3 py-1.5 text-xs font-semibold uppercase tracking-wide hover:bg-white/35"
           >
             {announcement.ctaLabel}

@@ -8,6 +8,7 @@ import { CRITICAL_IMAGES, generatePreloadLinks } from '../lib/image-preloader';
 import { getAnalyticsConfig } from '@lib/analytics-config';
 import { getTrackedTourLink } from '@lib/tour-settings';
 import { logServerError } from '@lib/server-logger';
+import { db } from '@lib/db';
 import { resolveSeoMetadata } from '@lib/seo-config';
 
 export interface Props {
@@ -78,6 +79,38 @@ const shouldLoadGaScript = analyticsEnabled && gaMeasurementId.length > 0;
 
 // Generate preload links for critical images on homepage
 const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
+
+// Populate Organization JSON-LD from CMS school-info when available, falling back to canonical defaults.
+let schoolInfoData: Record<string, unknown> = {};
+try {
+  const schoolEntry = await db.content.getEntry('school-info', 'general');
+  if (schoolEntry?.data && typeof schoolEntry.data === 'object') {
+    schoolInfoData = schoolEntry.data as Record<string, unknown>;
+  }
+} catch {
+  // Keep defaults if DB is unreachable
+}
+const readSchoolField = (key: string, fallback: string): string => {
+  const value = schoolInfoData[key];
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
+};
+const orgJsonLd = JSON.stringify({
+  '@context': 'https://schema.org',
+  '@type': 'EducationalOrganization',
+  name: readSchoolField('name', 'Spicebush Montessori School'),
+  description: 'Inclusive Montessori education for children ages 3-6',
+  url: 'https://spicebushmontessori.org',
+  telephone: readSchoolField('phone', '(484) 202-0712'),
+  email: readSchoolField('email', 'information@spicebushmontessori.org'),
+  address: {
+    '@type': 'PostalAddress',
+    streetAddress: readSchoolField('streetAddress', '827 Concord Road'),
+    addressLocality: readSchoolField('city', 'Glen Mills'),
+    addressRegion: readSchoolField('state', 'PA'),
+    postalCode: readSchoolField('zip', '19342'),
+    addressCountry: 'US'
+  }
+}).replace(/</g, '\\u003c');
 ---
 
 <!DOCTYPE html>
@@ -129,25 +162,7 @@ const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@300;400;500;600;700;800&family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     
     <!-- Structured Data -->
-    <script type="application/ld+json" is:inline>
-      {
-        "@context": "https://schema.org",
-        "@type": "EducationalOrganization",
-        "name": "Spicebush Montessori School",
-        "description": "Inclusive Montessori education for children ages 3-6",
-        "url": "https://spicebushmontessori.org",
-        "telephone": "(484) 202-0712",
-        "email": "information@spicebushmontessori.org",
-        "address": {
-          "@type": "PostalAddress",
-          "streetAddress": "827 Concord Road",
-          "addressLocality": "Glen Mills",
-          "addressRegion": "PA",
-          "postalCode": "19342",
-          "addressCountry": "US"
-        }
-      }
-    </script>
+    <script type="application/ld+json" is:inline set:html={orgJsonLd} />
 
     {/* Per-page structured data (e.g. blog Article), alongside the org block. Already serialized
         inline-script-safe by `serializeJsonLd` (R1-F29/R2-F24). */}
@@ -177,9 +192,6 @@ const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
       </script>
     )}
     {analyticsEnabled && <script is:inline src="/js/analytics-tracker.js" defer></script>}
-    
-    <!-- Responsive Image Positioning -->
-    <script src="/js/responsive-images.js" defer is:inline></script>
   </head>
   <body class="font-sans text-earth-brown bg-warm-white antialiased">
     <slot />
@@ -189,25 +201,24 @@ const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
   </body>
 </html>
 
-<style>
+<style is:global>
   body {
     line-height: 1.6;
   }
-  
-  /* Focus styles for accessibility */
-  *:focus {
-    outline: 2px solid #2E4A3B !important;
+
+  /* Focus styles for keyboard accessibility */
+  :focus-visible {
+    outline: 2px solid #2e4a3b;
     outline-offset: 2px;
   }
-  
-  /* Additional focus styles for better visibility */
-  *:focus-visible {
-    outline: 2px solid #2E4A3B !important;
-    outline-offset: 2px;
+
+  footer :focus-visible,
+  .bg-forest-canopy :focus-visible {
+    outline-color: #f89406;
   }
-  
+
   /* Screen reader only content */
-  :global(.sr-only) {
+  .sr-only {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -218,29 +229,29 @@ const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
     white-space: nowrap;
     border: 0;
   }
-  
+
   /* Add padding for mobile bottom nav */
   @media (max-width: 767px) {
     body {
       padding-bottom: 60px;
     }
   }
-  
+
   /* High contrast mode support */
   @media (prefers-contrast: high) {
-    :global(.bg-sunlight-gold) {
-      background-color: #B8860B !important;
+    .bg-sunlight-gold {
+      background-color: #b8860b !important;
     }
-    
-    :global(.bg-forest-canopy) {
+
+    .bg-forest-canopy {
       background-color: #1a2a21 !important;
     }
-    
+
     .text-earth-brown {
       color: #000000 !important;
     }
   }
-  
+
   /* Reduced motion support */
   @media (prefers-reduced-motion: reduce) {
     * {
@@ -248,7 +259,7 @@ const preloadLinks = preloadImages ? generatePreloadLinks(CRITICAL_IMAGES) : '';
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
     }
-    
+
     html {
       scroll-behavior: auto;
     }

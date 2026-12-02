@@ -71,15 +71,15 @@ describe('db.communications facade', () => {
     );
   });
 
-  it('falls back to safe defaults when the query fails', async () => {
+  it('falls back to zeroed defaults when the query fails', async () => {
     queryRowsMock.mockRejectedValueOnce(new Error('db unavailable'));
 
     const stats = await getCommunicationStats();
     expect(stats).toEqual({
-      families_reached: 47,
-      messages_sent: 12,
-      avg_open_rate: 89,
-      active_campaigns: 3
+      families_reached: 0,
+      messages_sent: 0,
+      avg_open_rate: 0,
+      active_campaigns: 0
     });
     expect(logErrorMock).toHaveBeenCalledTimes(1);
   });

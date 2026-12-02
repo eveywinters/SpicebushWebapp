@@ -51,14 +51,14 @@ const phoneDigits = phone.replace(/[^0-9]/g, '');
       href={tourLink}
       target={tourLinkIsExternal ? '_blank' : undefined}
       rel={tourLinkIsExternal ? 'noopener noreferrer' : undefined}
-      class="bg-sunlight-gold py-3 px-2 flex flex-col items-center justify-center hover:bg-orange-600 transition-colors"
+      class="bg-sunlight-gold py-3 px-2 flex flex-col items-center justify-center hover:bg-amber-500 transition-colors"
       aria-label="Schedule a tour"
       data-analytics-event="tour_click"
       data-analytics-label="bottom-bar-tour"
       data-analytics-location="mobile-bottom-bar"
     >
-      <Calendar className="w-6 h-6 text-white mb-1" />
-      <span class="text-xs font-medium text-white">Tour</span>
+      <Calendar className="w-6 h-6 text-earth-brown mb-1" />
+      <span class="text-xs font-semibold text-earth-brown">Tour</span>
     </a>
 
     <a

@@ -540,7 +540,7 @@ const tabLabel: Record<CampTab, string> = {
                   name="year"
                   min="2020"
                   max="2100"
-                  value="2027"
+                  value={String(new Date().getFullYear())}
                   required
                   class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2"
                 />

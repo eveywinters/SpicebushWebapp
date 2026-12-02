@@ -11,7 +11,7 @@ vi.mock('./server-logger', () => ({
   logServerWarn: vi.fn()
 }));
 
-import { validateFile } from './media-storage';
+import { matchesMagicBytes, validateFile } from './media-storage';
 
 describe('validateFile — upload type validation', () => {
   beforeEach(() => {
@@ -101,6 +101,33 @@ describe('validateFile — upload type validation', () => {
       const result = await validateFile({ mimetype: 'image/jpeg', size: oversize });
       expect(result.valid).toBe(false);
       expect(result.error).toMatch(/10MB|10 MB|Maximum size/i);
+    });
+  });
+
+  describe('matchesMagicBytes', () => {
+    it('accepts valid magic signatures for supported image and PDF types', () => {
+      expect(matchesMagicBytes(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00]), 'image/jpeg')).toBe(
+        true
+      );
+      expect(
+        matchesMagicBytes(
+          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+          'image/png'
+        )
+      ).toBe(true);
+      expect(matchesMagicBytes(Buffer.from('GIF89a0000'), 'image/gif')).toBe(true);
+      expect(matchesMagicBytes(Buffer.from('RIFF1234WEBP'), 'image/webp')).toBe(true);
+      expect(matchesMagicBytes(Buffer.from('\x00\x00\x00\x1cftypavif'), 'image/avif')).toBe(true);
+      expect(matchesMagicBytes(Buffer.from('%PDF-1.7\n'), 'application/pdf')).toBe(true);
+    });
+
+    it('rejects spoofed HTML/SVG/script content claiming to be an image', () => {
+      const htmlPayload = Buffer.from('<html><script>alert(1)</script></html>');
+      expect(matchesMagicBytes(htmlPayload, 'image/png')).toBe(false);
+      expect(matchesMagicBytes(htmlPayload, 'image/jpeg')).toBe(false);
+      expect(matchesMagicBytes(htmlPayload, 'image/webp')).toBe(false);
+      expect(matchesMagicBytes(Buffer.from('<svg onload=alert(1)>'), 'image/svg+xml')).toBe(false);
+      expect(matchesMagicBytes(Buffer.from('ab'), 'image/jpeg')).toBe(false);
     });
   });
 });

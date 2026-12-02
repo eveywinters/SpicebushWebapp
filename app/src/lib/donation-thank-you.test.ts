@@ -28,7 +28,11 @@ vi.mock('@lib/server-logger', () => ({
   logServerWarn: () => undefined
 }));
 
-import { processDueDonationEmailJobs, scheduleDonationEmailReminder } from './donation-thank-you';
+import {
+  handleStripeDonationWebhook,
+  processDueDonationEmailJobs,
+  scheduleDonationEmailReminder
+} from './donation-thank-you';
 
 const EVENT_ID = '55555555-5555-4555-8555-555555555555';
 const JOB_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -121,6 +125,13 @@ describe('donation email jobs', () => {
     // Donation date rendered on the school's calendar (Oct 19 ET), not UTC (Oct 20).
     const message = sendMock.mock.calls[0][0];
     expect(message.text).toContain('October 19, 2026');
+
+    // Scheduled cron job must log source='scheduled_job', not 'manual_send'.
+    const logInsertCall = queryMock.mock.calls.find(([sql]) =>
+      String(sql).includes('INSERT INTO communications_messages')
+    );
+    expect(logInsertCall).toBeDefined();
+    expect(JSON.stringify(logInsertCall?.[1] ?? [])).toContain('\\"source\\":\\"scheduled_job\\"');
   });
 
   it('interprets a datetime-local reminder time as Eastern', async () => {
@@ -131,5 +142,129 @@ describe('donation email jobs', () => {
 
     const insertValues = queryMock.mock.calls[0][1] as unknown[];
     expect(insertValues[3]).toBe('2026-10-21T14:00:00.000Z');
+  });
+
+  it('handles checkout.session.async_payment_succeeded for delayed ACH/bank donations', async () => {
+    queryMock.mockResolvedValueOnce({ rows: [{ id: EVENT_ID }], rowCount: 1 });
+    queryFirstMock.mockResolvedValueOnce({
+      ...eventRow,
+      stripe_event_id: 'evt_async_1',
+      stripe_event_type: 'checkout.session.async_payment_succeeded'
+    });
+
+    const result = await handleStripeDonationWebhook({
+      id: 'evt_async_1',
+      type: 'checkout.session.async_payment_succeeded',
+      created: 1760923800,
+      data: {
+        object: {
+          id: 'cs_async_1',
+          mode: 'payment',
+          payment_status: 'paid',
+          amount_total: 10000,
+          currency: 'usd',
+          customer_details: { email: 'donor@example.com', name: 'Pat Donor' }
+        }
+      }
+    });
+
+    expect(result.handled).toBe(true);
+    expect(result.emailSent).toBe(true);
+    expect(
+      sendMock.mock.calls.some(([arg]) => (arg as { to?: string })?.to === 'donor@example.com')
+    ).toBe(true);
+  });
+
+  it('extracts subscription ID from Stripe 2025+ parent.subscription_details.subscription', async () => {
+    queryMock.mockResolvedValueOnce({ rows: [{ id: EVENT_ID }], rowCount: 1 });
+    queryFirstMock.mockResolvedValueOnce({
+      ...eventRow,
+      stripe_event_id: 'evt_inv_2025',
+      stripe_event_type: 'invoice.payment_succeeded',
+      stripe_subscription_id: 'sub_new_api_123',
+      donation_kind: 'recurring-renewal'
+    });
+
+    const result = await handleStripeDonationWebhook({
+      id: 'evt_inv_2025',
+      type: 'invoice.payment_succeeded',
+      created: 1760923800,
+      data: {
+        object: {
+          id: 'in_123',
+          billing_reason: 'subscription_cycle',
+          amount_paid: 5000,
+          currency: 'usd',
+          customer_email: 'donor@example.com',
+          customer_name: 'Pat Donor',
+          parent: {
+            subscription_details: {
+              subscription: 'sub_new_api_123'
+            }
+          }
+        }
+      }
+    });
+
+    expect(result.handled).toBe(true);
+    const insertValues = queryMock.mock.calls[0][1] as unknown[];
+    expect(insertValues[4]).toBe('sub_new_api_123');
+  });
+
+  it('reclaims a stale pending duplicate webhook event while ignoring completed duplicates', async () => {
+    // Case 1: already completed duplicate -> reclaim returns no rows -> ignored
+    queryMock
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // INSERT ON CONFLICT DO NOTHING
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }); // reclaim UPDATE returns no rows
+    queryFirstMock.mockResolvedValueOnce({ id: EVENT_ID });
+
+    const ignored = await handleStripeDonationWebhook({
+      id: 'evt_dup_done',
+      type: 'checkout.session.completed',
+      created: 1760923800,
+      data: {
+        object: {
+          id: 'cs_1',
+          mode: 'payment',
+          payment_status: 'paid',
+          amount_total: 5000,
+          currency: 'usd',
+          customer_details: { email: 'donor@example.com', name: 'Pat Donor' }
+        }
+      }
+    });
+
+    expect(ignored.reason).toBe('duplicate_event_ignored');
+    expect(sendMock).not.toHaveBeenCalled();
+
+    // Case 2: stale pending event after prior crash -> reclaim returns row -> delivers email
+    queryMock
+      .mockResolvedValueOnce({ rows: [], rowCount: 0 }) // INSERT ON CONFLICT DO NOTHING
+      .mockResolvedValueOnce({ rows: [{ id: EVENT_ID }], rowCount: 1 }); // reclaim UPDATE succeeds
+    queryFirstMock
+      .mockResolvedValueOnce({ id: EVENT_ID })
+      .mockResolvedValueOnce({ ...eventRow, event_created_at: 'not-a-valid-date' });
+
+    const recovered = await handleStripeDonationWebhook({
+      id: 'evt_dup_stale',
+      type: 'checkout.session.completed',
+      created: 1760923800,
+      data: {
+        object: {
+          id: 'cs_2',
+          mode: 'payment',
+          payment_status: 'paid',
+          amount_total: 5000,
+          currency: 'usd',
+          customer_details: { email: 'donor@example.com', name: 'Pat Donor' }
+        }
+      }
+    });
+
+    expect(recovered.handled).toBe(true);
+    expect(recovered.emailSent).toBe(true);
+    expect(
+      sendMock.mock.calls.some(([arg]) => (arg as { to?: string })?.to === 'donor@example.com')
+    ).toBe(true);
   });
 });

@@ -1,4 +1,28 @@
 ---
-// TODO: Must revisit. Replace this temporary redirect with the external enrollment link from DB settings.
-return Astro.redirect('/contact', 302);
+import { db } from '@lib/db';
+
+const normalizeRedirectLink = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && trimmed !== '/enrollment') {
+    return trimmed;
+  }
+  return null;
+};
+
+let destination = '/admissions';
+try {
+  const configured = normalizeRedirectLink(await db.content.getSetting('enrollment_external_link'));
+  if (configured) {
+    destination = configured;
+  }
+} catch {
+  // Fall back to /admissions if settings lookup fails.
+}
+
+return Astro.redirect(destination, 302);
 ---

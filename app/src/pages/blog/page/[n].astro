@@ -28,7 +28,7 @@ if (!pagination.isValidPage) {
 }
 ---
 
-<Layout title={`Blog — Page ${pagination.page}`}>
+<Layout title={`Blog — Page ${pagination.page}`} feedUrl="/blog/rss.xml" robots="noindex-follow">
   <Header />
 
   <main id="main-content" class="container mx-auto px-4 py-12">

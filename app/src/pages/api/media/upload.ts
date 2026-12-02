@@ -86,7 +86,7 @@ const resolveCategory = (rawValue: string): string => {
 };
 
 const ensureUniquePhotoSlug = async (baseSlug: string): Promise<string> => {
-  const escapedSlug = baseSlug.replace(/[%_]/g, '\\$&');
+  const escapedSlug = baseSlug.replace(/[\\%_]/g, '\\$&');
   const existing = await queryFirst<{ max_suffix: number | null }>(
     `
       SELECT MAX(

@@ -74,6 +74,8 @@ const userEmail = typeof locals.userEmail === 'string' ? locals.userEmail : 'Adm
         // one of them cancelled the submit — a page-level guard (e.g. the blog editor's
         // "Body is required to publish") must not leave a dead, "Saving…" button behind (#132).
         document.querySelectorAll('form').forEach(form => {
+          // Only apply "Saving…" loading state to mutating (POST) forms, not GET filter/search forms.
+          if (form.method.toLowerCase() !== 'post') return;
           form.addEventListener('submit', event => {
             setTimeout(() => {
               if (event.defaultPrevented) return;

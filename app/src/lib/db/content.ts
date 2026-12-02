@@ -62,6 +62,7 @@ const toContentEntry = (row: ContentRow): ContentEntry => {
     id: row.slug,
     slug: row.slug,
     collection: row.type,
+    status: row.status ?? 'published',
     data: mergedData,
     body: bodyValue,
     // Raw passthrough for strings (not normalized here — the generic layer stays generic; the blog
@@ -87,24 +88,34 @@ const parseSettingValue = (value: unknown) => {
   return value;
 };
 
-async function fetchCollection(collection: string): Promise<LoadResult<ContentEntry[]>> {
+async function fetchCollection(
+  collection: string,
+  includeDrafts = false
+): Promise<LoadResult<ContentEntry[]>> {
   if (!DATABASE_COLLECTIONS.has(collection)) {
     return { ok: true, data: [] };
   }
 
   try {
     const rows = await queryRows<ContentRow>(
-      `
-        SELECT slug, type, title, data, status, created_at, updated_at, author_email, id
-        FROM content
-        WHERE type = $1 AND status = 'published'
-        ORDER BY created_at DESC
-      `,
+      includeDrafts
+        ? `
+            SELECT slug, type, title, data, status, created_at, updated_at, author_email, id
+            FROM content
+            WHERE type = $1
+            ORDER BY created_at DESC
+          `
+        : `
+            SELECT slug, type, title, data, status, created_at, updated_at, author_email, id
+            FROM content
+            WHERE type = $1 AND status = 'published'
+            ORDER BY created_at DESC
+          `,
       [collection]
     );
     return { ok: true, data: rows.map(toContentEntry) };
   } catch (error) {
-    logError('db.content', error, { action: 'fetchCollection', collection });
+    logError('db.content', error, { action: 'fetchCollection', collection, includeDrafts });
     return { ok: false, data: [] };
   }
 }
@@ -150,23 +161,46 @@ function getCollectionTtl(collection: string, fallback: number): number {
   }
 }
 
+export interface GetCollectionOptions {
+  maxAge?: number;
+  includeDrafts?: boolean;
+}
+
 export async function getCollection(
   collection: string,
-  maxAge = DEFAULT_COLLECTION_TTL
+  maxAgeOrOptions: number | GetCollectionOptions = DEFAULT_COLLECTION_TTL
 ): Promise<ContentEntry[]> {
-  const cacheKey = `collection:${collection}`;
+  const options: GetCollectionOptions =
+    typeof maxAgeOrOptions === 'number' ? { maxAge: maxAgeOrOptions } : maxAgeOrOptions;
+  const includeDrafts = options.includeDrafts === true;
+  const explicitMaxAge = options.maxAge;
+  const ttl =
+    explicitMaxAge !== undefined
+      ? explicitMaxAge
+      : getCollectionTtl(collection, DEFAULT_COLLECTION_TTL);
+
   queryCount++;
 
-  const cached = cache.get<ContentEntry[]>(cacheKey);
-  if (cached) {
-    cacheHits++;
-    return cached;
+  // Admin draft views and zero-TTL callers always read fresh from Postgres.
+  if (includeDrafts || ttl <= 0) {
+    cacheMisses++;
+    const result = await fetchCollection(collection, includeDrafts);
+    return result.data;
+  }
+
+  const cacheKey = `collection:${collection}`;
+  if (cache.has(cacheKey)) {
+    const cached = cache.get<ContentEntry[]>(cacheKey);
+    if (cached) {
+      cacheHits++;
+      return cached;
+    }
   }
 
   cacheMisses++;
-  const result = await fetchCollection(collection);
+  const result = await fetchCollection(collection, false);
   if (result.ok) {
-    cache.set(cacheKey, result.data, getCollectionTtl(collection, maxAge));
+    cache.set(cacheKey, result.data, ttl);
   }
   return result.data;
 }
@@ -174,21 +208,27 @@ export async function getCollection(
 export async function getEntry(
   collection: string,
   slug: string,
-  maxAge = DEFAULT_COLLECTION_TTL
+  maxAge?: number
 ): Promise<ContentEntry | null> {
-  const cacheKey = `entry:${collection}:${slug}`;
+  const ttl = maxAge !== undefined ? maxAge : getCollectionTtl(collection, DEFAULT_COLLECTION_TTL);
   queryCount++;
 
-  const cached = cache.get<ContentEntry | null>(cacheKey);
-  if (cached !== null) {
+  if (ttl <= 0) {
+    cacheMisses++;
+    const result = await fetchEntry(collection, slug);
+    return result.data;
+  }
+
+  const cacheKey = `entry:${collection}:${slug}`;
+  if (cache.has(cacheKey)) {
     cacheHits++;
-    return cached;
+    return cache.get<ContentEntry | null>(cacheKey);
   }
 
   cacheMisses++;
   const result = await fetchEntry(collection, slug);
   if (result.ok) {
-    cache.set(cacheKey, result.data, getCollectionTtl(collection, maxAge));
+    cache.set(cacheKey, result.data, ttl);
   }
   return result.data;
 }
@@ -205,10 +245,9 @@ export async function getSetting(key: string, maxAge = SETTINGS_TTL): Promise<un
   const cacheKey = `setting:${key}`;
   queryCount++;
 
-  const cached = cache.get<unknown>(cacheKey);
-  if (cached !== null) {
+  if (maxAge > 0 && cache.has(cacheKey)) {
     cacheHits++;
-    return cached;
+    return cache.get<unknown>(cacheKey);
   }
 
   cacheMisses++;
@@ -224,7 +263,9 @@ export async function getSetting(key: string, maxAge = SETTINGS_TTL): Promise<un
     );
 
     const value = row ? parseSettingValue(row.value) : null;
-    cache.set(cacheKey, value, maxAge);
+    if (maxAge > 0) {
+      cache.set(cacheKey, value, maxAge);
+    }
     return value;
   } catch (error) {
     logError('db.content', error, { action: 'getSetting', key });
@@ -236,10 +277,12 @@ export async function getAllSettings(maxAge = SETTINGS_TTL): Promise<Record<stri
   const cacheKey = 'setting:all';
   queryCount++;
 
-  const cached = cache.get<Record<string, unknown>>(cacheKey);
-  if (cached) {
-    cacheHits++;
-    return cached;
+  if (maxAge > 0) {
+    const cached = cache.get<Record<string, unknown>>(cacheKey);
+    if (cached) {
+      cacheHits++;
+      return cached;
+    }
   }
 
   cacheMisses++;
@@ -256,7 +299,9 @@ export async function getAllSettings(maxAge = SETTINGS_TTL): Promise<Record<stri
       settings[row.key] = parseSettingValue(row.value);
     });
 
-    cache.set(cacheKey, settings, maxAge);
+    if (maxAge > 0) {
+      cache.set(cacheKey, settings, maxAge);
+    }
     return settings;
   } catch (error) {
     logError('db.content', error, { action: 'getAllSettings' });
@@ -278,12 +323,20 @@ export async function getHomepageData() {
 }
 
 export async function getAdminData() {
-  const [collections, settings] = await Promise.all([
-    getBatchedPageData(['blog', 'staff', 'tuition', 'hours', 'faq', 'testimonials']),
-    getAllSettings()
+  const [blog, staff, tuition, hours, faq, testimonials, settings] = await Promise.all([
+    getCollection('blog', { includeDrafts: true }),
+    getCollection('staff', { includeDrafts: true }),
+    getCollection('tuition', { includeDrafts: true }),
+    getCollection('hours', { includeDrafts: true }),
+    getCollection('faq', { includeDrafts: true }),
+    getCollection('testimonials', { includeDrafts: true }),
+    getAllSettings(0)
   ]);
 
-  return { collections, settings };
+  return {
+    collections: { blog, staff, tuition, hours, faq, testimonials },
+    settings
+  };
 }
 
 export async function getSchoolInfo(): Promise<ContentEntry | null> {
@@ -337,15 +390,15 @@ export const cacheUtils = {
 };
 
 if (typeof setInterval === 'function') {
-  setInterval(
+  const cleanupTimer = setInterval(
     () => {
-      const stats = calculateCacheStats(cache);
-      if (stats.expiredEntries > 0) {
-        cache.clear();
-      }
+      cache.pruneExpired();
     },
     10 * 60 * 1000
   );
+  if (typeof cleanupTimer === 'object' && cleanupTimer !== null && 'unref' in cleanupTimer) {
+    (cleanupTimer as NodeJS.Timeout).unref();
+  }
 }
 
 export {

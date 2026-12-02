@@ -25,9 +25,15 @@ export const GET: APIRoute = async ({ params }) => {
   headers.set('Cache-Control', 'public, max-age=31536000, immutable');
   headers.set('X-Content-Type-Options', 'nosniff');
 
-  if (blob.contentType.includes('svg')) {
+  const contentTypeLower = blob.contentType.toLowerCase();
+  if (contentTypeLower.includes('svg')) {
     headers.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
     headers.set('Content-Disposition', 'attachment; filename="image.svg"');
+  } else if (contentTypeLower.includes('html') || contentTypeLower.includes('xml')) {
+    headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
+    headers.set('Content-Disposition', 'attachment');
+  } else if (contentTypeLower.includes('pdf')) {
+    headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
   }
 
   if (blob.etag) {

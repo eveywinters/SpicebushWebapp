@@ -1,7 +1,10 @@
 import type { APIRoute } from 'astro';
+import { db } from '@lib/db';
 import { query, queryRows, queryFirst } from '@lib/db/client';
 import { deleteStoredMediaAsset } from '@lib/media-storage';
 import { logServerError } from '@lib/server-logger';
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const GET: APIRoute = async context => {
   try {
@@ -60,12 +63,13 @@ export const DELETE: APIRoute = async context => {
 
     const { id } = await context.request.json();
 
-    if (!id) {
-      return new Response(JSON.stringify({ error: 'Photo ID is required' }), {
+    if (typeof id !== 'string' || !UUID_PATTERN.test(id.trim())) {
+      return new Response(JSON.stringify({ error: 'Valid Photo ID is required' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' }
       });
     }
+    const normalizedId = id.trim();
 
     // Get the media record first to get file path for cleanup
     const mediaRecord = await queryFirst<{
@@ -81,7 +85,7 @@ export const DELETE: APIRoute = async context => {
         WHERE id = $1
         LIMIT 1
       `,
-      [id]
+      [normalizedId]
     );
 
     if (!mediaRecord) {
@@ -91,14 +95,24 @@ export const DELETE: APIRoute = async context => {
       });
     }
 
-    // Delete from database
+    // Delete media row and cascade any matching photos content entry so deleted uploads don't leave broken cards.
     await query(
       `
         DELETE FROM media
         WHERE id = $1
       `,
-      [id]
+      [normalizedId]
     );
+
+    await query(
+      `
+        DELETE FROM content
+        WHERE type = 'photos'
+          AND (data ->> 'mediaId' = $1 OR data ->> 'sourceUrl' = $2)
+      `,
+      [normalizedId, mediaRecord.url]
+    );
+    db.cache.invalidateCollection('photos');
 
     await deleteStoredMediaAsset({
       url: mediaRecord.url,

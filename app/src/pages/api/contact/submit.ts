@@ -228,9 +228,18 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
       return redirect(successRedirect);
     }
 
+    const requestHostname = (() => {
+      try {
+        return new URL(request.url).hostname;
+      } catch {
+        return undefined;
+      }
+    })();
+
     const turnstileResult = await verifyTurnstileToken({
       token: turnstileToken,
-      remoteIp: requestIp
+      remoteIp: requestIp,
+      expectedHostname: requestHostname
     });
     if (!turnstileResult.success) {
       logServerWarn('Turnstile verification failed for contact form submission', {
@@ -253,15 +262,16 @@ export const POST: APIRoute = async ({ request, redirect, locals }) => {
       return redirect(errorRedirectFor(source, 'captcha-failed'));
     }
 
-    const name =
+    const name = (
       source === 'coming-soon'
         ? parseString(formData.get('parent-name'))
-        : parseString(formData.get('name'));
-    const email = parseString(formData.get('email'));
-    const phoneValue = parseString(formData.get('phone'));
-    const subject = toSubject(source, formData);
-    const message = toMessage(source, formData);
-    const childAge = toChildAge(source, formData);
+        : parseString(formData.get('name'))
+    ).slice(0, 200);
+    const email = parseString(formData.get('email')).slice(0, 254);
+    const phoneValue = parseString(formData.get('phone')).slice(0, 50);
+    const subject = toSubject(source, formData).slice(0, 250);
+    const message = toMessage(source, formData).slice(0, 10_000);
+    const childAge = toChildAge(source, formData)?.slice(0, 100) ?? null;
     const tourInterest = toTourInterest(source, formData);
 
     const requiresMessage = source === 'contact' || source === 'camp' || source === 'tour';

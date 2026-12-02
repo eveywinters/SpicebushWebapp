@@ -99,9 +99,13 @@ describe('coming-soon-client', () => {
     expect(submitButton.disabled).toBe(false);
   });
 
-  it('shows error state when submission fails', async () => {
+  it('shows error state, surfaces server error message, and resets turnstile when submission fails', async () => {
     const form = createFormDom();
     const fetchMock = vi.mocked(global.fetch);
+    const turnstileReset = vi.fn();
+    (window as Window & { turnstile?: { reset: () => void } }).turnstile = {
+      reset: turnstileReset
+    };
 
     fetchMock.mockResolvedValue({
       ok: false,
@@ -121,6 +125,8 @@ describe('coming-soon-client', () => {
     await vi.waitFor(() => {
       expect(errorMessage.style.display).toBe('block');
     });
+    expect(errorMessage.textContent).toBe('Server failure');
+    expect(turnstileReset).toHaveBeenCalledTimes(1);
   });
 
   it('only initializes form and anchor listeners once across repeated init calls', async () => {

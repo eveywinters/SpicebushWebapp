@@ -36,6 +36,7 @@ interface TestimonialSeedItem {
 export interface ManagedTestimonial {
   id: string;
   slug: string;
+  status: string;
   title: string;
   body: string;
   author: string;
@@ -323,6 +324,7 @@ const toManagedFromSeed = (seed: TestimonialSeedItem): ManagedTestimonial => {
   return {
     id: seed.slug,
     slug: seed.slug,
+    status: 'published',
     title: seed.title,
     body: seed.body,
     author: seed.author,
@@ -378,6 +380,7 @@ export const normalizeTestimonialEntry = (
   return {
     id: entry.id,
     slug: entry.slug,
+    status: stringFrom(entry.status, stringFrom(data.status, 'published')),
     title: stringFrom(data.title, author),
     body,
     author,
@@ -537,21 +540,32 @@ export const ensureTestimonialsSeeded = async (): Promise<void> => {
   await ensureSeeded('testimonials', seedTestimonialsCollectionIfEmpty);
 };
 
-export const getManagedTestimonials = async (): Promise<ManagedTestimonial[]> => {
+export const getManagedTestimonials = async (options?: {
+  includeDrafts?: boolean;
+}): Promise<ManagedTestimonial[]> => {
   await ensureTestimonialsSeeded();
 
   try {
-    const entries = (await db.content.getCollection('testimonials')) as ContentEntry<
-      Record<string, unknown>
-    >[];
+    const entries = (await db.content.getCollection(
+      'testimonials',
+      options?.includeDrafts ? { includeDrafts: true } : undefined
+    )) as ContentEntry<Record<string, unknown>>[];
     const normalized = sortTestimonials(
       entries
         .map(normalizeTestimonialEntry)
         .filter((item): item is ManagedTestimonial => item !== null)
     );
 
-    if (normalized.length > 0) {
+    if (normalized.length > 0 || options?.includeDrafts) {
       return normalized;
+    }
+
+    // If testimonial rows exist in DB (e.g. all saved as draft), do not resurrect defaults.
+    const countRow = await queryFirst<{ count: string | number }>(
+      `SELECT COUNT(*)::int AS count FROM content WHERE type = 'testimonials'`
+    );
+    if (Number.parseInt(String(countRow?.count ?? '0'), 10) > 0) {
+      return [];
     }
   } catch (error) {
     logError('testimonials.content', error, { action: 'getManagedTestimonials' });

@@ -6,9 +6,9 @@ export interface AdminConfig {
   adminDomains: string[];
 }
 
-const isDevelopmentEnvironment = (): boolean => process.env.NODE_ENV !== 'production';
+const isDevelopmentEnvironment = (): boolean =>
+  process.env.NODE_ENV !== 'production' && process.env.CONTEXT !== 'production';
 
-const ALLOWED_ADMIN_LOGIN_DOMAINS = new Set(['spicebushmontessori.org', 'eveywinters.com']);
 const DEVELOPMENT_ADMIN_DOMAIN_ALLOWLIST = new Set(['spicebushmontessori.test']);
 
 const normalizeDomain = (value: string): string => value.trim().toLowerCase().replace(/^@/, '');
@@ -43,10 +43,16 @@ export function getAdminConfig(): AdminConfig {
 
   return {
     adminEmails: envAdminEmails
-      ? envAdminEmails.split(',').map((email: string) => email.trim())
+      ? envAdminEmails
+          .split(',')
+          .map((email: string) => email.trim())
+          .filter(Boolean)
       : defaultConfig.adminEmails,
     adminDomains: envAdminDomains
-      ? envAdminDomains.split(',').map((domain: string) => domain.trim())
+      ? envAdminDomains
+          .split(',')
+          .map((domain: string) => domain.trim())
+          .filter(Boolean)
       : defaultConfig.adminDomains
   };
 }
@@ -58,7 +64,14 @@ export function isAllowedAdminLoginEmail(email: string | null | undefined): bool
   const domain = getEmailDomain(normalizedEmail);
   if (!domain) return false;
 
-  if (ALLOWED_ADMIN_LOGIN_DOMAINS.has(domain)) {
+  // Derive allowed login identities dynamically from the active AdminConfig so removing
+  // an address or domain from ADMIN_EMAILS/ADMIN_DOMAINS immediately revokes login access.
+  const config = getAdminConfig();
+  if (config.adminEmails.some(adminEmail => normalizedEmail === adminEmail.toLowerCase())) {
+    return true;
+  }
+
+  if (config.adminDomains.some(adminDomain => domain === normalizeDomain(adminDomain))) {
     return true;
   }
 

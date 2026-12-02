@@ -485,7 +485,11 @@ const pendingCount = adminData.events.filter(
                     {job.status}
                   </span>
                   {(job.status === 'scheduled' || job.status === 'failed') && (
-                    <form method="post" action="/api/admin/donations">
+                    <form
+                      method="post"
+                      action="/api/admin/donations"
+                      data-confirm="Cancel this scheduled donation email job?"
+                    >
                       <input type="hidden" name="action" value="cancel-donation-email-job" />
                       <input type="hidden" name="redirectTo" value="/admin/donations" />
                       <input type="hidden" name="jobId" value={job.id} />

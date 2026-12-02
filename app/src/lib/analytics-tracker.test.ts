@@ -71,6 +71,20 @@ describe('analytics-tracker link tracking (#167)', () => {
     expect(events[0].properties.auto).toBeUndefined();
   });
 
+  it('keeps tracking tagged non-link elements such as buttons', () => {
+    loadTracker('');
+    document.body.innerHTML =
+      '<button type="button" data-analytics-event="cta_click" data-analytics-label="open-menu">Menu</button>';
+    (document.querySelector('button') as HTMLButtonElement).click();
+    const events = sent.filter(entry => entry.eventName !== 'page_view');
+
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      eventName: 'cta_click',
+      properties: { label: 'open-menu', href: '' }
+    });
+  });
+
   it('counts an untagged link to the booking page as a tour click', () => {
     loadTracker('https://calendly.com/spicebush/tour');
     const events = click(

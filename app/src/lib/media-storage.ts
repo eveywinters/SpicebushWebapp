@@ -113,13 +113,6 @@ const resolveContentType = (metadata: Record<string, unknown>): string => {
   return 'application/octet-stream';
 };
 
-const safeBasename = (filename: string): string => {
-  const fallbackName = 'upload.bin';
-  const raw = path.basename(filename || fallbackName).trim();
-  const cleaned = raw.replace(/[^a-zA-Z0-9._-]/g, '-').replace(/-+/g, '-');
-  return cleaned.length > 0 ? cleaned : fallbackName;
-};
-
 const extensionFromMime = (mimeType: string): string => {
   const normalized = mimeType.trim().toLowerCase();
   switch (normalized) {
@@ -142,12 +135,46 @@ const extensionFromMime = (mimeType: string): string => {
   }
 };
 
-const normalizeExtension = (filename: string, mimeType: string): string => {
-  const ext = path.extname(safeBasename(filename)).toLowerCase();
-  if (/^\.[a-z0-9]{2,5}$/.test(ext)) {
-    return ext;
+const normalizeExtension = (_filename: string, mimeType: string): string =>
+  extensionFromMime(mimeType);
+
+/** Verify file magic bytes match the claimed MIME type to prevent content-type spoofing. */
+export const matchesMagicBytes = (buffer: Buffer, mimeType: string): boolean => {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 4) return false;
+  const normalized = mimeType.trim().toLowerCase();
+
+  switch (normalized) {
+    case 'image/jpeg':
+      return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case 'image/png':
+      return (
+        buffer.length >= 8 &&
+        buffer[0] === 0x89 &&
+        buffer[1] === 0x50 &&
+        buffer[2] === 0x4e &&
+        buffer[3] === 0x47 &&
+        buffer[4] === 0x0d &&
+        buffer[5] === 0x0a &&
+        buffer[6] === 0x1a &&
+        buffer[7] === 0x0a
+      );
+    case 'image/gif': {
+      const header = buffer.subarray(0, 6).toString('ascii');
+      return header === 'GIF87a' || header === 'GIF89a';
+    }
+    case 'image/webp':
+      return (
+        buffer.length >= 12 &&
+        buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+      );
+    case 'image/avif':
+      return buffer.length >= 12 && buffer.subarray(4, 8).toString('ascii') === 'ftyp';
+    case 'application/pdf':
+      return buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+    default:
+      return false;
   }
-  return extensionFromMime(mimeType);
 };
 
 const buildStorageKey = (filename: string, fileBuffer: Buffer, mimeType: string): string => {
@@ -162,7 +189,13 @@ const decodeBlobPath = (rawPath: string): string =>
   rawPath
     .split('/')
     .filter(segment => segment.length > 0)
-    .map(segment => decodeURIComponent(segment))
+    .map(segment => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    })
     .join('/');
 
 const getBlobPathFromUrl = (url: string, basePath: string): string | null => {
@@ -366,8 +399,19 @@ async function getStorageSettings(): Promise<StorageSettings> {
     });
 
     const maxFileSizeMb = toFiniteNumber(settings.max_file_size, 10);
+    const isProduction =
+      (process.env.NODE_ENV ?? '').trim().toLowerCase() === 'production' ||
+      (process.env.CONTEXT ?? '').trim().toLowerCase() === 'production';
+    const explicitEnvProvider = parseEnvProvider(process.env.MEDIA_STORAGE_PROVIDER);
+    const dbProvider = normalizeProvider(settings.storage_provider, envDefault);
+    // Avoid writing to ephemeral local disk in production unless MEDIA_STORAGE_PROVIDER=local is explicitly set.
+    const resolvedProvider: StorageProviderName =
+      isProduction && dbProvider === 'local' && explicitEnvProvider !== 'local'
+        ? envDefault
+        : dbProvider;
+
     storageSettingsCache = {
-      provider: normalizeProvider(settings.storage_provider, envDefault),
+      provider: resolvedProvider,
       config: {
         maxFileSize: maxFileSizeMb * 1024 * 1024,
         gcs: toConfigRecord(settings.gcs_config),
@@ -425,9 +469,16 @@ const getImageDimensions = async (
 
   try {
     const metadata = await sharp(file.buffer).metadata();
+    const rawWidth = metadata.width ?? null;
+    const rawHeight = metadata.height ?? null;
+    // EXIF orientations 5-8 rotate the image 90/270 degrees, swapping displayed width & height.
+    const swapsAxes =
+      typeof metadata.orientation === 'number' &&
+      metadata.orientation >= 5 &&
+      metadata.orientation <= 8;
     return {
-      width: metadata.width ?? null,
-      height: metadata.height ?? null
+      width: swapsAxes ? rawHeight : rawWidth,
+      height: swapsAxes ? rawWidth : rawHeight
     };
   } catch (error) {
     logServerWarn('Failed to read uploaded image dimensions', {
@@ -476,6 +527,10 @@ export async function handleMediaUpload(
 
     if (!STORAGE_CONFIG.local.allowedTypes.includes(file.mimetype)) {
       return { success: false, error: 'File type not allowed' };
+    }
+
+    if (!matchesMagicBytes(file.buffer, file.mimetype)) {
+      return { success: false, error: 'File content does not match the declared file type' };
     }
 
     if (file.size > maxFileSize) {

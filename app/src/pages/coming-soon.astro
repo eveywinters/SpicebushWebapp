@@ -3,9 +3,14 @@ export const prerender = false;
 
 import { getCollection, getEntries, getAllSettings, type ContentEntry } from '@lib/content-db';
 import { getTestimonialsForPlacement, type ManagedTestimonial } from '@lib/testimonials-content';
+import AdminPreviewBar from '@components/AdminPreviewBar.astro';
 import ExternalLinkTargetBehavior from '@components/ExternalLinkTargetBehavior.astro';
 import FaviconLinks from '@components/FaviconLinks.astro';
 import OptimizedImage from '@components/OptimizedImage.astro';
+import {
+  ADMISSIONS_STATEMENT,
+  NON_DISCRIMINATION_STATEMENT
+} from '@lib/non-discrimination-policy';
 import { resolveSeoMetadata } from '@lib/seo-config';
 import { getTurnstileSiteKey } from '@lib/turnstile-config';
 
@@ -124,7 +129,21 @@ const tagline = `Nurturing Young Minds in ${addressCity}, ${addressState}`;
 const agesServed = getSettingString('school_ages_served', '3-6 years old');
 const agesServedShort = agesServed.replace(/\byears old\b/i, 'years');
 const applicationSchoolYear = getSettingString('application_school_year', DEFAULT_APPLICATION_SCHOOL_YEAR);
-const tourExternalLink = '/admissions';
+const normalizeExternalUrl = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('https://') || trimmed.startsWith('http://')) {
+    return trimmed;
+  }
+  return null;
+};
+
+const configuredTourExternalLink = normalizeExternalUrl(settingsRecord.tour_external_link);
+// While Coming Soon mode is active, internal routes like /admissions redirect back to /coming-soon.
+// Use an external scheduling URL when configured, or fall back to the on-page #contact section.
+const tourExternalLink = configuredTourExternalLink ?? '#contact';
+const tourLinkIsExternal = configuredTourExternalLink !== null;
 
 const tourSchedulingEnabled = getSettingBoolean('tour_scheduling_enabled', true);
 
@@ -565,9 +584,11 @@ const formatMonthlyTuition = (range: { min: number; max: number }): string | nul
 };
 
 // Constants
-const applicationLink = '/admissions';
-const adminPreviewPath = '/api/admin/preview-mode?mode=site&redirect=/';
-const adminSignInPath = `/auth/sign-in?next=${encodeURIComponent(adminPreviewPath)}`;
+const DEFAULT_APPLICATION_URL =
+  'https://www.transparentclassroom.com/s/4693/online_applications/new';
+const applicationLink =
+  normalizeExternalUrl(settingsRecord.enrollment_external_link) ?? DEFAULT_APPLICATION_URL;
+const adminSignInPath = '/auth/sign-in?next=%2Fadmin';
 const comingSoonDescription = `Spicebush Montessori School in Glen Mills, PA has enrollment open for the ${applicationSchoolYear}. Inclusive Montessori education for ${agesServed.toLowerCase()} with income-based tuition.`;
 const seoMetadata = await resolveSeoMetadata({
   pathname: Astro.url.pathname,
@@ -595,11 +616,11 @@ const seoMetadata = await resolveSeoMetadata({
     <meta property="og:title" content={seoMetadata.title}>
     <meta property="og:description" content={seoMetadata.description}>
     <meta property="og:image" content={seoMetadata.ogImageUrl}>
-    <meta property="twitter:card" content={seoMetadata.twitterCard}>
-    <meta property="twitter:url" content={seoMetadata.canonicalUrl}>
-    <meta property="twitter:title" content={seoMetadata.title}>
-    <meta property="twitter:description" content={seoMetadata.description}>
-    <meta property="twitter:image" content={seoMetadata.ogImageUrl}>
+    <meta name="twitter:card" content={seoMetadata.twitterCard}>
+    <meta name="twitter:url" content={seoMetadata.canonicalUrl}>
+    <meta name="twitter:title" content={seoMetadata.title}>
+    <meta name="twitter:description" content={seoMetadata.description}>
+    <meta name="twitter:image" content={seoMetadata.ogImageUrl}>
     <FaviconLinks />
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1691,7 +1712,12 @@ const seoMetadata = await resolveSeoMetadata({
         <h3>Schedule a Tour</h3>
         <p>See our beautiful campus</p>
         {tourSchedulingEnabled && (
-          <a href={tourExternalLink} class="primary-button">Schedule Tour</a>
+          <a
+            href={tourExternalLink}
+            target={tourLinkIsExternal ? '_blank' : undefined}
+            rel={tourLinkIsExternal ? 'noopener noreferrer' : undefined}
+            class="primary-button"
+          >Schedule Tour</a>
         )}
       </div>
     </section>
@@ -1928,6 +1954,8 @@ const seoMetadata = await resolveSeoMetadata({
             </p>
             <a
               href={applicationLink}
+              target="_blank"
+              rel="noopener noreferrer"
               class="secondary-button"
               style="margin-right: 1rem;"
               data-analytics-event="application_click"
@@ -1939,6 +1967,8 @@ const seoMetadata = await resolveSeoMetadata({
             {tourSchedulingEnabled && (
               <a
                 href={tourExternalLink}
+                target={tourLinkIsExternal ? '_blank' : undefined}
+                rel={tourLinkIsExternal ? 'noopener noreferrer' : undefined}
                 class="primary-button"
                 data-analytics-event="tour_click"
                 data-analytics-label="coming-soon-tour"
@@ -2159,6 +2189,7 @@ const seoMetadata = await resolveSeoMetadata({
   <footer class="footer">
     <p>&copy; {copyrightYear} Spicebush Montessori School</p>
     <div class="footer-links">
+      <a href="/policies">Policies</a>
       <a href="/non-discrimination-policy">Non-Discrimination Policy</a>
       <a href="/privacy-policy">Privacy Policy</a>
       <a href="/accessibility">Accessibility</a>
@@ -2167,9 +2198,9 @@ const seoMetadata = await resolveSeoMetadata({
       <p>School team members can sign in to access the full site preview.</p>
       <a href={adminSignInPath} class="footer-admin-access-link">Admin Sign In</a>
     </div>
-    <p style="margin-top: 1rem; font-size: 0.9rem; opacity: 0.9; max-width: 800px; margin-left: auto; margin-right: auto;">
-      Spicebush Montessori School admits students of any race, color, national and ethnic origin to all the rights, 
-      privileges, programs, and activities generally accorded or made available to students at the school.
+    <p style="margin-top: 1.25rem; font-size: 0.95rem; line-height: 1.6; max-width: 820px; margin-left: auto; margin-right: auto;">
+      {ADMISSIONS_STATEMENT}
+      {NON_DISCRIMINATION_STATEMENT}
     </p>
   </footer>
 
@@ -2193,6 +2224,7 @@ const seoMetadata = await resolveSeoMetadata({
       void initComingSoonClient();
     });
   </script>
+  <AdminPreviewBar />
   <ExternalLinkTargetBehavior />
   </body>
 </html>

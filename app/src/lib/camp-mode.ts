@@ -49,10 +49,57 @@ const parseOverride = (value: unknown): CampModeOverride => {
   return 'off';
 };
 
-const parseTimestampMs = (value: string): number | null => {
+const HAS_EXPLICIT_OFFSET = /(?:[zZ]|[+-]\d{2}:?\d{2})$/;
+
+const parseTimestampInTimeZone = (value: string, timeZone: string): number | null => {
   if (!value) return null;
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  if (HAS_EXPLICIT_OFFSET.test(value)) {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  // Interpret zone-less YYYY-MM-DD[T ]HH:MM[:SS] in the configured camp_mode_timezone.
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+  if (!match) {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4] ?? '0');
+  const minute = Number(match[5] ?? '0');
+  const second = Number(match[6] ?? '0');
+
+  try {
+    const utcGuess = Date.UTC(year, month - 1, day, hour, minute, second);
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
+    }).formatToParts(new Date(utcGuess));
+    const num = (type: string) => Number(parts.find(p => p.type === type)?.value ?? '0');
+    const rawH = num('hour');
+    const tzWallAsUtc = Date.UTC(
+      num('year'),
+      num('month') - 1,
+      num('day'),
+      rawH === 24 ? 0 : rawH,
+      num('minute'),
+      num('second')
+    );
+    const offsetMs = tzWallAsUtc - utcGuess;
+    return utcGuess - offsetMs;
+  } catch {
+    const parsed = Date.parse(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
 };
 
 export const parseCampModeSettings = (settings: Record<string, unknown>): CampModeSettings => {
@@ -105,8 +152,8 @@ export const evaluateCampMode = (
     };
   }
 
-  const startMs = parseTimestampMs(modeSettings.startAt);
-  const endMs = parseTimestampMs(modeSettings.endAt);
+  const startMs = parseTimestampInTimeZone(modeSettings.startAt, modeSettings.timezone);
+  const endMs = parseTimestampInTimeZone(modeSettings.endAt, modeSettings.timezone);
 
   if (startMs === null && endMs === null) {
     return {
