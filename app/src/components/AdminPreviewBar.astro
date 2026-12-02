@@ -16,10 +16,18 @@ const previewMode =
   Astro.cookies.get('sbms-preview-mode')?.value === 'site' ? 'site' : 'coming-soon';
 
 let isComingSoonEnabled = false;
-try {
-  isComingSoonEnabled = parseBoolean(await db.content.getSetting('coming_soon_enabled'));
-} catch {
-  isComingSoonEnabled = false;
+const envComingSoon =
+  typeof process !== 'undefined' && typeof process.env !== 'undefined'
+    ? process.env.COMING_SOON_MODE
+    : undefined;
+if (typeof envComingSoon === 'string') {
+  isComingSoonEnabled = parseBoolean(envComingSoon);
+} else {
+  try {
+    isComingSoonEnabled = parseBoolean(await db.content.getSetting('coming_soon_enabled'));
+  } catch {
+    isComingSoonEnabled = false;
+  }
 }
 
 const showBar = isAdmin && isComingSoonEnabled;

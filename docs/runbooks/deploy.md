@@ -199,9 +199,9 @@ curl -i https://<preview-url>/api/test-email
 curl -i https://<preview-url>/api/email/send
 ```
 
-### 5b. Redirect Behavior
+### 5b. Live Public Routes & External Redirect Behavior
 
-These routes should redirect to `/contact` (current-phase temporary behavior).
+`/blog` and `/donate` are live SSR pages; `/enrollment` redirects to the DB-configured `enrollment_external_link` (Transparent Classroom fallback).
 
 ```bash
 curl -I https://<preview-url>/blog
@@ -315,11 +315,11 @@ Environment variables required in Netlify:
 
 - `NETLIFY_DATABASE_URL` -- Neon PostgreSQL connection string
 - `PUBLIC_SITE_URL` -- canonical site URL (e.g., `https://spicebushmontessori.org`)
-- `AUTH_PROVIDER` -- set to `netlify-magic-link`
+- `AUTH_PROVIDER` -- set to `auth0` (recommended) or `netlify-magic-link`
 - `ADMIN_EMAILS` -- comma-separated list of allowed admin emails
 - `ADMIN_DOMAINS` -- (optional) domain-based admin access
 - `COMING_SOON_MODE` -- (optional) override for coming-soon gate
-- One email provider key: `UNIONE_API_KEY`, `RESEND_API_KEY`, `SENDGRID_API_KEY`, or `POSTMARK_SERVER_TOKEN`
+- One email provider key: `SENDGRID_API_KEY` (default) or `UNIONE_API_KEY` (with optional `UNIONE_REGION=us|eu`)
 
 ---
 

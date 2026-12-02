@@ -5,6 +5,7 @@ import { ADMIN_SESSION_COOKIE_NAME, validateAdminSession } from '@lib/auth/admin
 import { isProtectedRoute, normalizePathForAuth } from '@lib/auth/protected-routes';
 import { applySecurityHeaders } from '@lib/security-headers';
 import { evaluateCampMode, parseCampModeSettings, type CampModeEvaluation } from '@lib/camp-mode';
+import { getSettingsCacheVersion } from '@lib/db/cache';
 import { queryFirst, queryRows } from '@lib/db/client';
 
 const PREVIEW_MODE_COOKIE = 'sbms-preview-mode';
@@ -13,8 +14,10 @@ const SETTINGS_CACHE_TTL_MS = 30 * 1000;
 
 let cachedComingSoonValue: boolean | null = null;
 let cachedComingSoonExpiresAt = 0;
+let cachedComingSoonVersion = -1;
 let cachedCampModeEvaluation: CampModeEvaluation | null = null;
 let cachedCampModeExpiresAt = 0;
+let cachedCampModeVersion = -1;
 
 const parseBoolean = (value: unknown): boolean => {
   if (typeof value === 'boolean') return value;
@@ -74,7 +77,12 @@ async function getComingSoonEnabled(): Promise<boolean> {
   }
 
   const now = Date.now();
-  if (cachedComingSoonValue !== null && cachedComingSoonExpiresAt > now) {
+  const settingsVersion = getSettingsCacheVersion();
+  if (
+    cachedComingSoonValue !== null &&
+    cachedComingSoonExpiresAt > now &&
+    cachedComingSoonVersion === settingsVersion
+  ) {
     return cachedComingSoonValue;
   }
 
@@ -92,6 +100,7 @@ async function getComingSoonEnabled(): Promise<boolean> {
     const enabled = parseBoolean(data?.value ?? false);
     cachedComingSoonValue = enabled;
     cachedComingSoonExpiresAt = now + SETTINGS_CACHE_TTL_MS;
+    cachedComingSoonVersion = settingsVersion;
     return enabled;
   } catch {
     // Do not cache a transient DB error as `false` (fail-open for 30s); preserve last known state.
@@ -101,7 +110,12 @@ async function getComingSoonEnabled(): Promise<boolean> {
 
 async function getCampModeEvaluation(): Promise<CampModeEvaluation> {
   const now = Date.now();
-  if (cachedCampModeEvaluation !== null && cachedCampModeExpiresAt > now) {
+  const settingsVersion = getSettingsCacheVersion();
+  if (
+    cachedCampModeEvaluation !== null &&
+    cachedCampModeExpiresAt > now &&
+    cachedCampModeVersion === settingsVersion
+  ) {
     return cachedCampModeEvaluation;
   }
 
@@ -133,10 +147,12 @@ async function getCampModeEvaluation(): Promise<CampModeEvaluation> {
     const evaluation = evaluateCampMode(parseCampModeSettings(settings));
     cachedCampModeEvaluation = evaluation;
     cachedCampModeExpiresAt = now + SETTINGS_CACHE_TTL_MS;
+    cachedCampModeVersion = settingsVersion;
     return evaluation;
   } catch {
     cachedCampModeEvaluation = fallback;
     cachedCampModeExpiresAt = now + SETTINGS_CACHE_TTL_MS;
+    cachedCampModeVersion = settingsVersion;
     return fallback;
   }
 }

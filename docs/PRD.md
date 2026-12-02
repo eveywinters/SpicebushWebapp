@@ -146,7 +146,7 @@ All admin pages are auth-gated via magic-link session authentication.
 - Donation thank-you emails
 - Announcement notification emails
 - Tour request confirmation emails
-- Configurable email provider (Resend, SendGrid, Postmark, Unione)
+- Configurable email provider (SendGrid or UniOne)
 
 ---
 

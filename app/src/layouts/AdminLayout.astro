@@ -28,8 +28,17 @@ const userEmail = typeof locals.userEmail === 'string' ? locals.userEmail : 'Adm
       >
         <div class="flex flex-wrap items-center justify-between gap-3">
           <h1 class="text-2xl font-heading font-bold tracking-tight">{title}</h1>
-          <div class="text-sm text-earth-brown/80">
-            Signed in as <span class="font-semibold">{userEmail}</span>
+          <div class="flex items-center gap-3 text-sm text-earth-brown/80">
+            <span>Signed in as <span class="font-semibold">{userEmail}</span></span>
+            <form method="post" action="/auth/logout">
+              <button
+                type="submit"
+                data-loading-text="Signing out…"
+                class="rounded-md border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-earth-brown transition-colors hover:bg-stone-beige"
+              >
+                Sign out
+              </button>
+            </form>
           </div>
         </div>
       </header>

@@ -1,6 +1,13 @@
 import type { APIRoute } from 'astro';
 import { db } from '@lib/db';
+import { resolveRequestIp } from '@lib/form-security';
+import { createSlidingWindowRateLimiter } from '@lib/rate-limit';
 import { logServerError } from '@lib/server-logger';
+
+const checkoutRateLimiter = createSlidingWindowRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  maxRequests: 15
+});
 
 type DonationFrequency = 'one-time' | 'monthly';
 
@@ -124,7 +131,25 @@ const getFallbackDonationUrl = async (): Promise<string | null> => {
   }
 };
 
-export const POST: APIRoute = async ({ request }) => {
+export const POST: APIRoute = async ({ request, locals }) => {
+  const clientIp =
+    resolveRequestIp(request, (locals as Record<string, unknown>) ?? {}) || 'unknown';
+  const rateLimit = checkoutRateLimiter.check(clientIp);
+  if (!rateLimit.allowed) {
+    return new Response(
+      JSON.stringify({
+        error: 'Too many donation checkout attempts. Please wait a few minutes and try again.'
+      }),
+      {
+        status: 429,
+        headers: {
+          'Content-Type': 'application/json',
+          'Retry-After': String(rateLimit.retryAfterSeconds)
+        }
+      }
+    );
+  }
+
   let payload: CheckoutRequestBody;
 
   try {

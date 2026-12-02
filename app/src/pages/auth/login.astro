@@ -12,39 +12,98 @@ if (isAuth0Provider()) {
   return Astro.redirect('/auth/sign-in?error=provider-disabled');
 }
 
-const token = Astro.url.searchParams.get('token');
-const nextPathParam = Astro.url.searchParams.get('next');
+// Two-step POST confirmation prevents email link-scanners (Safe Links, Proofpoint, etc.) from
+// consuming single-use magic-link tokens on prefetch GET requests.
+if (Astro.request.method === 'POST') {
+  const requestOrigin = new URL(Astro.request.url).origin;
+  const originHeader = Astro.request.headers.get('origin');
+  if (
+    (originHeader !== null && originHeader !== requestOrigin) ||
+    Astro.request.headers.get('sec-fetch-site') === 'cross-site'
+  ) {
+    return Astro.redirect('/auth/sign-in?error=invalid-link');
+  }
+
+  let token = '';
+  let nextPathParam: string | null = null;
+  try {
+    const formData = await Astro.request.formData();
+    token = String(formData.get('token') || '').trim();
+    const rawNext = formData.get('next');
+    nextPathParam = typeof rawNext === 'string' ? rawNext : null;
+  } catch {
+    return Astro.redirect('/auth/sign-in?error=invalid-link');
+  }
+
+  if (!token) {
+    return Astro.redirect('/auth/sign-in');
+  }
+
+  const locals = Astro.locals as unknown as Record<string, unknown>;
+  const requestedIp = resolveRequestIp(Astro.request, locals);
+
+  const session = await consumeAdminMagicLink({
+    token,
+    requestedIp,
+    userAgent: Astro.request.headers.get('user-agent')
+  });
+
+  if (!session) {
+    return Astro.redirect('/auth/sign-in?error=invalid-link');
+  }
+
+  Astro.cookies.set(ADMIN_SESSION_COOKIE_NAME, session.sessionToken, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: Astro.url.protocol === 'https:',
+    maxAge: ADMIN_SESSION_MAX_AGE_SECONDS
+  });
+
+  const safeNextPath = safeRedirectPathOr(nextPathParam, '/admin');
+  return Astro.redirect(safeNextPath);
+}
+
+const token = Astro.url.searchParams.get('token')?.trim() || '';
+const safeNextPath = safeRedirectPathOr(Astro.url.searchParams.get('next'), '/admin');
 if (!token) {
   return Astro.redirect('/auth/sign-in');
 }
-
-const locals = Astro.locals as unknown as Record<string, unknown>;
-const requestedIp = resolveRequestIp(Astro.request, locals);
-
-const session = await consumeAdminMagicLink({
-  token,
-  requestedIp,
-  userAgent: Astro.request.headers.get('user-agent')
-});
-
-if (!session) {
-  return Astro.redirect('/auth/sign-in?error=invalid-link');
-}
-
-Astro.cookies.set(ADMIN_SESSION_COOKIE_NAME, session.sessionToken, {
-  path: '/',
-  httpOnly: true,
-  // Magic-link sign-in also arrives via cross-site navigation from email clients.
-  sameSite: 'lax',
-  secure: Astro.url.protocol === 'https:',
-  maxAge: ADMIN_SESSION_MAX_AGE_SECONDS
-});
-
-const safeNextPath = safeRedirectPathOr(nextPathParam, '/admin');
-
-if (safeNextPath === '/admin') {
-  return Astro.redirect('/admin');
-}
-
-return Astro.redirect(safeNextPath);
 ---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Complete Sign-In — Spicebush Montessori Admin</title>
+  </head>
+  <body class="bg-stone-beige min-h-screen flex items-center justify-center p-6 text-earth-brown">
+    <main
+      class="w-full max-w-md rounded-2xl border border-gray-200 bg-white p-8 shadow-sm text-center"
+    >
+      <h1 class="text-2xl font-bold mb-3">Complete Admin Sign-In</h1>
+      <p class="text-sm text-earth-brown/80 mb-6">
+        Click below to redeem your one-time sign-in link and open the Spicebush Montessori admin
+        panel.
+      </p>
+      <form method="post" action="/auth/login" class="space-y-3">
+        <input type="hidden" name="token" value={token} />
+        <input type="hidden" name="next" value={safeNextPath} />
+        <button
+          type="submit"
+          class="w-full rounded-lg bg-forest-canopy px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-moss-green"
+        >
+          Sign In to Admin
+        </button>
+        <a
+          href="/auth/sign-in"
+          class="block w-full rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-medium text-earth-brown hover:bg-stone-beige/40"
+        >
+          Request a new link
+        </a>
+      </form>
+    </main>
+  </body>
+</html>

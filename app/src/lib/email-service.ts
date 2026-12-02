@@ -322,6 +322,8 @@ class SendGridProvider implements EmailProvider {
   }
 }
 
+const UNIONE_MAX_RECIPIENTS_PER_REQUEST = 500;
+
 /**
  * Unione.io Email Provider
  */
@@ -337,12 +339,17 @@ class UnioneProvider implements EmailProvider {
     this.timeoutMs = parseTimeoutMs(
       process.env.UNIONE_TIMEOUT_MS || process.env.SENDGRID_TIMEOUT_MS
     );
-    // Use EU region by default, can be overridden with UNIONE_REGION=us
-    const region = process.env.UNIONE_REGION || 'eu';
-    this.baseUrl =
-      region === 'us'
-        ? 'https://us1.unione.io/en/transactional/api/v1'
-        : 'https://eu1.unione.io/en/transactional/api/v1';
+    const customUrl = process.env.UNIONE_API_URL?.trim().replace(/\/+$/, '');
+    if (customUrl && /^https:\/\//i.test(customUrl)) {
+      this.baseUrl = customUrl;
+    } else {
+      // Default to US region for a US-based school; set UNIONE_REGION=eu to use EU endpoint.
+      const region = (process.env.UNIONE_REGION || 'us').trim().toLowerCase();
+      this.baseUrl =
+        region === 'eu'
+          ? 'https://eu1.unione.io/en/transactional/api/v1'
+          : 'https://us1.unione.io/en/transactional/api/v1';
+    }
   }
 
   isConfigured(): boolean {
@@ -371,68 +378,91 @@ class UnioneProvider implements EmailProvider {
       return providerError(this.name, 'Email body is required (text or html)');
     }
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
+    const replyTo = parseReplyTo(message.replyTo);
+    const attachments =
+      message.attachments && message.attachments.length > 0
+        ? message.attachments.map(att => ({
+            type: att.contentType || 'application/octet-stream',
+            name: sanitizeHeaderLine(att.filename),
+            content: Buffer.isBuffer(att.content)
+              ? att.content.toString('base64')
+              : Buffer.from(att.content).toString('base64')
+          }))
+        : undefined;
 
-    try {
-      const replyTo = parseReplyTo(message.replyTo);
-
-      // Prepare the message payload without API key (will use header instead).
-      // UniOne's `recipients` is a per-recipient list: each entry is delivered as its own message
-      // (that is what makes per-recipient `substitutions` possible), so `individualRecipients`
-      // needs no special payload here.
-      const payload = {
-        message: {
-          body: {
-            html: message.html,
-            plaintext: message.text
-          },
-          subject: sanitizeHeaderLine(message.subject),
-          from_email: sender.email,
-          from_name: sanitizeHeaderLine(sender.name),
-          recipients: recipients.map((email: string) => ({ email })),
-          ...(replyTo && { reply_to: replyTo })
-        }
-      };
-
-      // Use X-API-KEY header for authentication (preferred method)
-      const response = await fetch(`${this.baseUrl}/email/send.json`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'X-API-KEY': this.apiKey
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal
-      });
-
-      const data = (await response.json().catch(() => ({}))) as {
-        message?: unknown;
-        job_id?: string;
-      };
-
-      if (!response.ok) {
-        return providerError(
-          this.name,
-          (typeof data?.message === 'string' && data.message) ||
-            `HTTP ${response.status}: ${response.statusText}`
-        );
-      }
-
-      return {
-        success: true,
-        messageId: data.job_id,
-        provider: this.name
-      };
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') {
-        return providerError(this.name, 'Unione request timed out');
-      }
-      return providerError(this.name, error instanceof Error ? error.message : 'Unknown error');
-    } finally {
-      clearTimeout(timeoutId);
+    // UniOne enforces a 500-recipient limit per API call; chunk larger broadcasts safely.
+    const batches: string[][] = [];
+    for (let i = 0; i < recipients.length; i += UNIONE_MAX_RECIPIENTS_PER_REQUEST) {
+      batches.push(recipients.slice(i, i + UNIONE_MAX_RECIPIENTS_PER_REQUEST));
     }
+
+    let lastJobId: string | undefined;
+
+    for (const batch of batches) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
+
+      try {
+        // Prepare the message payload without API key (will use header instead).
+        // UniOne's `recipients` is a per-recipient list: each entry is delivered as its own message
+        // (that is what makes per-recipient `substitutions` possible), so `individualRecipients`
+        // needs no special payload here.
+        const payload = {
+          message: {
+            body: {
+              html: message.html,
+              plaintext: message.text
+            },
+            subject: sanitizeHeaderLine(message.subject),
+            from_email: sender.email,
+            from_name: sanitizeHeaderLine(sender.name),
+            recipients: batch.map((email: string) => ({ email })),
+            ...(replyTo && { reply_to: replyTo }),
+            ...(attachments && { attachments })
+          }
+        };
+
+        // Use X-API-KEY header for authentication (preferred method)
+        const response = await fetch(`${this.baseUrl}/email/send.json`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            'X-API-KEY': this.apiKey
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+
+        const data = (await response.json().catch(() => ({}))) as {
+          message?: unknown;
+          job_id?: string;
+        };
+
+        if (!response.ok) {
+          return providerError(
+            this.name,
+            (typeof data?.message === 'string' && data.message) ||
+              `HTTP ${response.status}: ${response.statusText}`
+          );
+        }
+
+        lastJobId = data.job_id ?? lastJobId;
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') {
+          return providerError(this.name, 'Unione request timed out');
+        }
+        return providerError(this.name, error instanceof Error ? error.message : 'Unknown error');
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
+    return {
+      success: true,
+      messageId: lastJobId,
+      provider: this.name
+    };
   }
 }
 
