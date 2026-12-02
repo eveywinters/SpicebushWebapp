@@ -276,22 +276,69 @@
     });
   };
 
+  // Enrollment links are counted by destination even when nobody tagged them (#167), so a new
+  // tour, tuition or phone link can't silently drop out of the numbers.
+  const TUITION_CALCULATOR_PATH = '/admissions/tuition-calculator';
+  const tourUrl = (() => {
+    const configured = clampText(config.tourLink, 2048);
+    if (!configured) return null;
+    try {
+      return new URL(configured, runtimeWindow.location.href);
+    } catch {
+      return null;
+    }
+  })();
+  const trimSlash = (path) => path.replace(/\/+$/, '') || '/';
+
+  const classifyEnrollmentLink = (anchor) => {
+    const rawHref = anchor.getAttribute('href') || '';
+    if (/^tel:/i.test(rawHref)) return 'phone_click';
+
+    let url;
+    try {
+      url = new URL(anchor.href, runtimeWindow.location.href);
+    } catch {
+      return '';
+    }
+    if (url.origin === runtimeWindow.location.origin && trimSlash(url.pathname) === TUITION_CALCULATOR_PATH) {
+      return 'tuition_calculator_click';
+    }
+    if (tourUrl && url.origin === tourUrl.origin && trimSlash(url.pathname) === trimSlash(tourUrl.pathname)) {
+      return 'tour_click';
+    }
+    return '';
+  };
+
+  const landmarkFor = (anchor) => {
+    const landmark = anchor.closest('header, nav, footer, main, aside');
+    if (!landmark) return 'page';
+    const name = landmark.getAttribute('aria-label') || landmark.id || '';
+    return clampText(`${landmark.tagName.toLowerCase()}${name ? `:${name}` : ''}`, 120);
+  };
+
   const attachLinkTracking = () => {
     document.addEventListener('click', (event) => {
       const target = event.target;
       if (!(target instanceof Element)) return;
-      const trackedEl = target.closest('[data-analytics-event]:not(form)');
-      if (!(trackedEl instanceof HTMLElement)) return;
+      // A tagged element (link or button) wins; otherwise an untagged link may still be an
+      // enrollment link, classified by where it goes.
+      const taggedEl = target.closest('[data-analytics-event]:not(form)');
+      const anchor = taggedEl ? null : target.closest('a[href]');
+      const autoEvent = anchor instanceof HTMLAnchorElement ? classifyEnrollmentLink(anchor) : '';
+      const trackedEl = taggedEl instanceof HTMLElement ? taggedEl : autoEvent ? anchor : null;
+      if (!trackedEl) return;
 
-      const eventName = clampText(trackedEl.dataset.analyticsEvent || 'cta_click', 80);
+      const eventName = clampText(trackedEl.dataset.analyticsEvent || autoEvent || 'cta_click', 80);
       const label = clampText(trackedEl.dataset.analyticsLabel || trackedEl.textContent || '', 180);
       const href = trackedEl instanceof HTMLAnchorElement ? clampText(trackedEl.href, 2048) : '';
-
-      track(eventName, {
+      const properties = {
         label,
         href,
-        location: clampText(trackedEl.dataset.analyticsLocation || '', 120)
-      }, {
+        location: clampText(trackedEl.dataset.analyticsLocation || (autoEvent ? landmarkFor(trackedEl) : ''), 120)
+      };
+      if (autoEvent) properties.auto = true;
+
+      track(eventName, properties, {
         eventCategory: 'engagement'
       });
     }, { passive: true });
